@@ -20,26 +20,38 @@ export interface AutomationReport {
         rows: (string | number)[][];
         totals?: Record<string, string | number>;
         groupCount?: number;
+        dimensionColumns?: number[];
+        totalRowIndex?: number;
         presentation?: 'table' | 'list';
         totalsPosition?: 'first' | 'last';
     }[];
 }
 function applyLayout(report: AutomationReport, definition: Definition): AutomationReport {
-    const { kind, layout } = definition;
+    const { layout } = definition;
+    report.sections.forEach((section, i) => {
+        const step = definition.steps[i];
+        const dimensionCount = definition.kind === 'overdue' ? 2 : definition.kind === 'custom'
+            ? (step.accountGrouping === 'combined' ? 0 : 1) + step.groupBy.length : 1;
+        section.dimensionColumns = Array.from({ length: dimensionCount }, (_, index) => index);
+        if ((definition.kind === 'report' || definition.kind === 'sample_payment' && i === 0) && section.rows.length)
+            section.totalRowIndex = section.rows.length - 1;
+    });
     if (!layout) return report;
     return {
         ...report,
         title: layout.title,
-        summaryPosition: layout.summaryPosition,
+        summaryPosition: 'hidden',
         sections: layout.sections.map(({ section, title, presentation, totalsPosition, columnOrder }) => {
             const source = report.sections[section - 1];
             const order = columnOrder?.map(index => index - 1);
-            const hasTotalRow = kind === 'report' || kind === 'sample_payment' && section === 1;
-            const rows = hasTotalRow && totalsPosition === 'first' && source.rows.length
+            const moveTotal = source.totalRowIndex !== undefined && totalsPosition === 'first';
+            const rows = moveTotal
                 ? [source.rows[source.rows.length - 1], ...source.rows.slice(0, -1)]
                 : source.rows;
             return {
                 ...source, title, presentation, totalsPosition, rows,
+                totalRowIndex: moveTotal ? 0 : source.totalRowIndex,
+                dimensionColumns: order ? source.dimensionColumns?.map(index => order.indexOf(index)) : source.dimensionColumns,
                 ...(order ? { columns: order.map(index => source.columns[index]), rows: rows.map(row => order.map(index => row[index])) } : {})
             };
         })
@@ -70,7 +82,6 @@ export function layoutPreview(d: Definition): AutomationReport | undefined {
                 d.kind === 'custom' ? { 记录数: 8, ...Object.fromEntries(spec.columns.filter(column => column.endsWith('合计')).map(column => [column, '160.00'])) } : undefined;
             return { ...spec, rows, totals };
         }),
-        ...(d.layout.summaryPosition === 'hidden' ? {} : { summary: '这里会显示对本次统计的简短说明。' }),
         notes: ['此处使用示例数据展示已选排版。']
     }, d);
 }

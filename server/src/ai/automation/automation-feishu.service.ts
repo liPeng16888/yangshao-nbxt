@@ -3,7 +3,7 @@ import * as lark from '@larksuiteoapi/node-sdk';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { decryptAiKey } from '../ai.security';
-import { reportCardText } from './automation-card';
+import { mobileReportCard } from './automation-card';
 import type { AutomationReport } from './automation-report.service';
 export class DeliveryRejected extends Error {
 }
@@ -52,17 +52,16 @@ export class AutomationFeishuService {
         const { client, config } = await this.client();
         if (config.appId !== appId)
             throw new ForbiddenException('后台机器人身份已变化');
-        let content: string;
+        const url = new URL(config.publicSiteUrl);
+        url.pathname = '/admin/ai-automations';
+        url.search = detailPath;
+        let card: ReturnType<typeof mobileReportCard>;
         try {
-            content = reportCardText(report);
+            card = mobileReportCard(report, url.toString());
         }
         catch {
             throw new DeliveryRejected('完整汇总超出飞书卡片大小，请拆分任务');
         }
-        const url = new URL(config.publicSiteUrl);
-        url.pathname = '/admin/ai-automations';
-        url.search = detailPath;
-        const card = { config: { wide_screen_mode: true }, header: { title: { tag: 'plain_text', content: report.title } }, elements: [{ tag: 'markdown', content }, { tag: 'action', actions: [{ tag: 'button', text: { tag: 'plain_text', content: '登录查看完整报告' }, type: 'primary', url: url.toString() }] }] };
         const res = await client.im.message.create({ params: { receive_id_type: 'chat_id' }, data: { receive_id: chatId, msg_type: 'interactive', content: JSON.stringify(card), uuid: createHash('sha256').update(key).digest('hex').slice(0, 32) } });
         if (res.code !== 0)
             throw new DeliveryRejected('飞书明确拒绝发送，请检查消息权限和群状态');

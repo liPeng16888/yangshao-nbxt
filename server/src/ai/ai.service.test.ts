@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CurrentUser } from '../auth/current-user'
 import { AiService } from './ai.service'
 import { generateText } from 'ai'
-import { encryptAiKey } from './ai.security'
+import { encryptAiKey, providerFetch } from './ai.security'
 
 vi.mock('ai', async () => {
   const actual = await vi.importActual<typeof import('ai')>('ai')
@@ -10,7 +10,7 @@ vi.mock('ai', async () => {
 })
 vi.mock('./ai.security', async () => {
   const actual = await vi.importActual<typeof import('./ai.security')>('./ai.security')
-  return { ...actual, validateEndpoint: vi.fn().mockResolvedValue('https://api.example.com/v1'), providerFetch: () => vi.fn() }
+  return { ...actual, validateEndpoint: vi.fn().mockResolvedValue('https://api.example.com/v1'), providerFetch: vi.fn(() => vi.fn()) }
 })
 const user: CurrentUser = { id: 'actor', account: 'a', username: '甲', role: 'FRONTEND_USER', dataOwnerId: 'actor', permissionVersion: 1, permissions: [], requiresAccessGuardPassword: true, isFrontendMainAccount: true, isFrontendSubAccount: false }
 function fixture() {
@@ -49,6 +49,36 @@ describe('AI chat orchestration', () => {
     expect(options.system).toContain('本次额外提供只读自动化任务工具')
     expect(options.system).toContain('任务仅在用户点击确认启用后生效')
     expect(automations.prepare).toHaveBeenCalledWith(expect.anything(),{definition},'c',['actor','other']);expect(response.automationDrafts).toEqual([{id:'draft',status:'PENDING'}])
+  })
+  it.each([
+    { baseUrl: 'https://api.xiaomimimo.com/v1', composer: true, disablesThinking: true },
+    { baseUrl: 'https://api.xiaomimimo.com/v1', composer: false, disablesThinking: false },
+    { baseUrl: 'https://api.example.com/v1', composer: true, disablesThinking: false }
+  ])('only disables MiMo thinking for the official automation composer ($baseUrl, composer=$composer)', async ({ baseUrl, composer, disablesThinking }) => {
+    const f = fixture()
+    f.model.baseUrl = baseUrl
+    f.model.modelId = 'mimo-v2.6-flash'
+    const automations = {
+      canManage: vi.fn().mockResolvedValue(true),
+      startCompositionTurn: vi.fn().mockResolvedValue(undefined),
+      conversationDrafts: vi.fn().mockResolvedValue([])
+    }
+    const service = new AiService(f.prisma as never, f.config as never, f.access as never, f.business as never, automations as never)
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
+      choices: [{ index: 0, message: { role: 'assistant', content: '示例草稿' }, finish_reason: 'stop' }]
+    }))
+    vi.mocked(providerFetch).mockReturnValueOnce(fetch)
+    vi.mocked(generateText).mockImplementationOnce(async ({ model }) => {
+      if (typeof model === 'string' || model.specificationVersion !== 'v4') throw new Error('Expected compatible chat model')
+      await model.doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: '样品测试' }] }] })
+      return { text: '示例草稿' } as never
+    })
+    await service.chat({ ...user, role: 'ROOT_ADMIN' }, {
+      ...f.body, ownerIds: ['actor'], ...(composer ? { automationComposer: {} } : {})
+    })
+    const payload = JSON.parse(String(fetch.mock.calls[0][1]?.body))
+    if (disablesThinking) expect(payload.thinking).toEqual({ type: 'disabled' })
+    else expect(payload).not.toHaveProperty('thinking')
   })
   it('revises the prior layout without exposing business tools or accepting a model-selected edit target', async () => {
     const f = fixture()

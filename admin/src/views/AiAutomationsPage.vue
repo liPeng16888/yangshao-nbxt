@@ -43,7 +43,7 @@
       <section class="natural">
         <label for="automation-requirement">{{ conversationId ? '继续补充或修改' : '描述你的定时任务' }}</label>
         <el-input id="automation-requirement" v-model="prompt" type="textarea" :rows="3" maxlength="6000" :disabled="busy"
-          :placeholder="conversationId ? '例如：把摘要放到最前面，欠款明细改成列表。' : '例如：每天上午 9 点汇总昨天的检测情况，用表格展示各账号数据，发给我。'" />
+          :placeholder="conversationId ? '例如：先显示检测总数，再按费用状态分组。' : '例如：每天上午 9 点汇总昨天各账号的检测数量和金额，发到我的飞书私聊。'" />
         <div class="actions">
           <el-button type="primary" :disabled="!canAsk" :loading="busy" @click="ask">{{ conversationId ? '发送修改或补充' : '生成排版草稿' }}</el-button>
           <el-button v-if="conversationId" link :disabled="busy" @click="resetConversation">重新描述</el-button>

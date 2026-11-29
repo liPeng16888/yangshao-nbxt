@@ -56,7 +56,7 @@ export const definitionSchema = z.object({
     sendWhen: z.enum(['always', 'nonempty']).default('always'),
     modelId: z.string().min(1).max(100),
     destinationIds: z.array(z.string().min(1).max(100)).min(1).max(5).refine(v => new Set(v).size === v.length),
-    instructions: z.string().trim().max(1500).default('用中文简要说明统计结果，不推测原因。'),
+    instructions: z.string().trim().max(1500).default(''),
     layout: reportLayoutSchema.optional()
 }).strict().superRefine((v, ctx) => {
     if (v.layout) {

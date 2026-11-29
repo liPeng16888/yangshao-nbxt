@@ -21,37 +21,79 @@ export function reviewText(draft: {
     const ops = { eq: '等于', ne: '不等于', gt: '大于', gte: '大于等于', lt: '小于', lte: '小于等于', contains: '包含' };
     const layout = d.layout ? [`报告排版：${d.layout.title}
 ${d.layout.sections.map(s => `${s.title}（${s.presentation === 'list' ? '列表' : '表格'}）`).join('、')}
-${({ first: '摘要置顶', last: '摘要置底', hidden: '隐藏摘要' })[d.layout.summaryPosition]}`] : [];
-    return [`任务：${d.name}`, `数据账号：${Object.values(draft.accounts).join('、')}`, `报告类型：${d.kind === 'report' ? '检测及收入账单双口径' : d.kind === 'sample_payment' ? '检测样品与费用状态统计' : d.kind === 'overdue' ? `当前未结款样品满 ${d.overdueDays} 天` : '自定义组合统计'}`, `统计期间：${({ yesterday: '昨天', previous_week: '上周一至周日', previous_month: '上个自然月', current: '当前状态' })[d.period]}`, `运行时间：${scheduleText(d.schedule)}`, `接下来执行：${draft.nextRuns.map(t => new Date(t).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })).join('；')}`, `使用模型：${draft.modelName || d.modelId}`, `接收位置：${draft.destinations.map(x => x.name).join('、')}`, `菜单及依赖字段：\n${draft.requirements.map(r => `${r.label}：${r.fields.map(f => field(r.resource, f)).join('、')}`).join('\n')}`, ...d.steps.filter(s => !s.metrics).map(s => `${catalog.find(c => c.key === s.resource)?.label}：${s.scope === 'all' ? '全部当前记录' : '按统计期间'}；全部满足 ${s.filters.map(f => `${field(s.resource, f.field)} ${ops[f.op]} ${f.value}`).join('、') || '无额外条件'}；分组 ${s.groupBy.map(f => field(s.resource, f)).join('、') || '按账号'}；求和 ${s.sumFields.map(f => field(s.resource, f)).join('、') || '无'}；同时计数`), `发送条件：${d.sendWhen === 'nonempty' ? '仅有匹配数据时发送' : '无数据也发送'}`, ...layout, ...calculationRules(d).map(rule => [rule.title, ...rule.lines].join('\n')), `AI 说明要求：${d.instructions}`, '群报告对群内成员可见。核对并启用后持续自动运行；修改范围、规则、时间或接收位置需再次确认。'].map(plain).join('\n\n');
+飞书推送使用统一的手机纵向版`] : [];
+    return [`任务：${d.name}`, `数据账号：${Object.values(draft.accounts).join('、')}`, `报告类型：${d.kind === 'report' ? '检测及收入账单双口径' : d.kind === 'sample_payment' ? '检测样品与费用状态统计' : d.kind === 'overdue' ? `当前未结款样品满 ${d.overdueDays} 天` : '自定义组合统计'}`, `统计期间：${({ yesterday: '昨天', previous_week: '上周一至周日', previous_month: '上个自然月', current: '当前状态' })[d.period]}`, `运行时间：${scheduleText(d.schedule)}`, `接下来执行：${draft.nextRuns.map(t => new Date(t).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })).join('；')}`, `使用模型：${draft.modelName || d.modelId}`, `接收位置：${draft.destinations.map(x => x.name).join('、')}`, `菜单及依赖字段：\n${draft.requirements.map(r => `${r.label}：${r.fields.map(f => field(r.resource, f)).join('、')}`).join('\n')}`, ...d.steps.filter(s => !s.metrics).map(s => `${catalog.find(c => c.key === s.resource)?.label}：${s.scope === 'all' ? '全部当前记录' : '按统计期间'}；全部满足 ${s.filters.map(f => `${field(s.resource, f.field)} ${ops[f.op]} ${f.value}`).join('、') || '无额外条件'}；分组 ${s.groupBy.map(f => field(s.resource, f)).join('、') || '按账号'}；求和 ${s.sumFields.map(f => field(s.resource, f)).join('、') || '无'}；同时计数`), `发送条件：${d.sendWhen === 'nonempty' ? '仅有匹配数据时发送' : '无数据也发送'}`, ...layout, ...calculationRules(d).map(rule => [rule.title, ...rule.lines].join('\n')), '群报告对群内成员可见。核对并启用后持续自动运行；修改范围、规则、时间或接收位置需再次确认。'].map(plain).join('\n\n');
 }
-// Always retain the complete aggregate. Only detail rows may be omitted; never cut a report mid-number.
-export function reportCardText(report: AutomationReport) {
-    const row = (s: AutomationReport['sections'][number], r: (string | number)[]) => r.map((v, i) => `${plain(s.columns[i])}：${plain(v)}`).join(' · ');
-    let text = `${plain(report.period)}\n生成于 ${plain(report.computedAt)}\n`;
-    const summary = report.summary ? '\nAI 说明：\n' + plain(report.summary) + '\n' : '';
-    if (report.summaryPosition === 'first') text += summary;
-    for (const s of report.sections) {
-        text += `\n${plain(s.title)}\n`;
-        const totals = s.totals ? Object.entries(s.totals).map(([k, v]) => `${plain(k)}：${plain(v)}`).join('；') + '\n' : '';
-        if (s.totalsPosition !== 'last') text += totals;
-        // Templates have at most 20 accounts + one total, all of which are aggregate rows.
-        if (!s.totals)
-            text += s.rows.map(r => row(s, r)).join('\n') + '\n';
-        else
-            text += `共 ${s.groupCount ?? s.rows.length} 个分组；完整分账号及分组结果请登录查看。\n`;
-        if (s.totalsPosition === 'last') text += totals;
-        if (!s.rows.length)
-            text += '无匹配数据。\n';
+
+const fieldText = (value: unknown) => String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim() || '—';
+const sectionRowLimit = 5;
+type Section = AutomationReport['sections'][number];
+
+function dimensions(section: Section): number[] {
+    return section.dimensionColumns ?? section.columns.flatMap((label, index) =>
+        /^(账号|费用状态|付款状态|付款客户|客户)$/.test(label) ||
+        Boolean(section.totals && !(label in section.totals) && index === 0) ? [index] : []);
+}
+
+export function mobileReport(report: AutomationReport, rowLimit = sectionRowLimit) {
+    const period = report.period.replace(/^(\d{4}-\d{2}-\d{2}) 至 \1$/, '$1');
+    return {
+        title: fieldText(report.title), period,
+        sections: report.hasData ? report.sections.map(section => {
+            const indices = dimensions(section);
+            const rowLabel = (row: Section['rows'][number]) => indices.map(index => fieldText(row[index])).join(' / ');
+            const totalIndex = section.totalRowIndex ?? (section.totals ? -1 : section.rows.findIndex(row => rowLabel(row) === '合计'));
+            const totalRow = section.rows[totalIndex];
+            const rows = section.rows.filter((_, index) => index !== totalIndex);
+            const visible = rows.slice(0, rowLimit);
+            const groupCount = section.groupCount ?? rows.length;
+            const truncated = groupCount > visible.length;
+            const entry = (row: Section['rows'][number]) => {
+                const heading = rowLabel(row);
+                const values = row.flatMap((value, index) => indices.includes(index) ? [] :
+                    [`${fieldText(section.columns[index])}：${fieldText(value)}`]);
+                return heading ? [heading, ...values].join('\n') : values.join('\n');
+            };
+            const blocks = visible.map(entry);
+            const aggregate = section.totals && Object.entries(section.totals)
+                .map(([label, value]) => `${fieldText(label)}：${fieldText(value)}`).join('\n');
+            // A single account row and its identical total only need one set of numbers.
+            const repeatedTotal = totalRow && rows.length === 1 && visible.length === 1 &&
+                rows[0].every((value, index) => indices.includes(index) || value === totalRow[index]);
+            if (totalRow && !repeatedTotal) {
+                if (section.totalsPosition === 'last') blocks.push(entry(totalRow));
+                else blocks.unshift(entry(totalRow));
+            } else if (truncated && aggregate) {
+                if (section.totalsPosition === 'last') blocks.push('合计\n' + aggregate);
+                else blocks.unshift('合计\n' + aggregate);
+            }
+            if (truncated) blocks.push(`展示 ${visible.length} / ${groupCount} 项，详情见完整报告。`);
+            if (!blocks.length) blocks.push('此范围内没有匹配数据。');
+            return { title: fieldText(section.title), blocks };
+        }) : []
+    };
+}
+
+export function mobileReportCard(report: AutomationReport, url: string) {
+    const text = (content: string) => ({ tag: 'div', text: { tag: 'plain_text', content } });
+    const preview = (rowLimit: number) => {
+        const content = mobileReport(report, rowLimit);
+        return {
+            schema: '2.0',
+            header: { title: { tag: 'plain_text', content: content.title } },
+            body: { direction: 'vertical', elements: [
+                text(content.period),
+                ...(content.sections.length ? content.sections.flatMap(section => [
+                    { tag: 'hr' }, text(section.title), text(section.blocks.join('\n\n'))
+                ]) : [text('此范围内没有匹配数据。')]),
+                { tag: 'button', type: 'primary', text: { tag: 'plain_text', content: '登录查看完整报告' },
+                    behaviors: [{ type: 'open_url', default_url: url }] }
+            ] }
+        };
+    };
+    for (const rowLimit of [sectionRowLimit, 3, 1, 0]) {
+        const result = preview(rowLimit);
+        if (Buffer.byteLength(JSON.stringify(result)) <= 24000) return result;
     }
-    text += '\n' + report.notes.map(plain).join('\n');
-    if (!report.summaryPosition || report.summaryPosition === 'last') text += summary;
-    if (Buffer.byteLength(text) > 22000)
-        throw new Error('完整汇总超出飞书卡片大小，请拆分任务');
-    for (const s of report.sections.filter(s => s.totals)) {
-        const details = s.rows.slice(0, 3).map(r => row(s, r)).join('\n');
-        const extra = `\n${plain(s.title)}（前 ${Math.min(3, s.rows.length)} 行明细）\n${details}`;
-        if (Buffer.byteLength(text + extra) <= 24000)
-            text += extra;
-    }
-    return text;
+    throw new Error('完整汇总超出飞书卡片大小，请拆分任务');
 }

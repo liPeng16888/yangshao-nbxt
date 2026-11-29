@@ -20,6 +20,9 @@ function draft(id: string, presentation: 'table' | 'list'): AutomationDraft {
     accounts: { lab: '化验室' }, destinations: [{ id: 'self', name: '本人私聊' }],
     requirements: [], nextRuns: [], timezone: 'Asia/Shanghai', warnings: [],
     calculationRules: [{ title: '总体汇总', lines: ['平均单价使用已填金额样品计算'] }],
+    feishuPreview: {
+      title: '检测日报', period: '统计期间示意', sections: [{ title: '检测明细', blocks: ['样品数：8'] }]
+    },
     preview: {
       title: '检测日报', period: '统计期间示意', computedAt: '', hasData: true, notes: ['此处使用示例数据展示已选排版。'],
       sections: [{ title: '检测明细', columns: ['样品数'], rows: [[8]], presentation }]
@@ -70,6 +73,8 @@ it('revises the rendered draft by conversation and asks for a second confirmatio
   await button('生成排版草稿').trigger('click')
   await flushPromises()
   expect(wrapper.get('.layout-preview table').text()).toContain('样品数')
+  expect(wrapper.get('.mobile-preview').text()).toContain('查看飞书手机版预览')
+  expect(wrapper.get('.mobile-preview article').text()).toContain('样品数：8')
   expect(wrapper.get('.calculation-rules').text()).toContain('平均单价使用已填金额样品计算')
   expect(confirmationCalls()).toHaveLength(0)
 

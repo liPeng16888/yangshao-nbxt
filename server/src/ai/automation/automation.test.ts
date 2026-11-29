@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { calculationRules, definitionSchema, dueTimes, nextTimes, periodRange, matchesFilter, requirements } from './automation.schema';
-import { reportCardText, reviewText } from './automation-card';
+import { mobileReport, mobileReportCard, reviewText } from './automation-card';
 import { AutomationReportService, layoutPreview } from './automation-report.service';
 const definition = () => definitionSchema.parse({ name: '日报', kind: 'report', ownerIds: ['a', 'b'], schedule: { type: 'daily', time: '09:00' }, period: 'yesterday', modelId: 'model', destinationIds: ['self'] });
 describe('automation schedule and constrained definitions', () => {
@@ -87,14 +87,15 @@ describe('server-only complete aggregations', () => {
         const preview = layoutPreview(d)!;
         const report = await mock({ samples: [{ owner: 'a', row: { inputs: { ironRaw: 1, price: 60 } } }] })
             .generate({} as never, d, new Date('2026-10-12T01:00:00Z'), 'r', { a: '甲', b: '乙' });
-        expect(report).toMatchObject({ title: preview.title, summaryPosition: preview.summaryPosition });
+        expect(report).toMatchObject({ title: preview.title, summaryPosition: 'hidden' });
         expect(report.sections[0]).toMatchObject({
             title: preview.sections[0].title, columns: preview.sections[0].columns, presentation: 'list',
             rows: [['合计', '60.00', 1, 0, 0, '0.00'], ['甲', '60.00', 1, 0, 0, '0.00'], ['乙', '0.00', 0, 0, 0, '0.00']]
         });
         expect(preview.sections[0].rows[0][0]).toBe('合计');
-        const card = reportCardText({ ...report, summary: '摘要在前' });
-        expect(card.indexOf('摘要在前')).toBeLessThan(card.indexOf('各账号结果'));
+        const card = JSON.stringify(mobileReportCard({ ...report, summary: '旧版 AI 摘要' }, 'https://example.com/report'));
+        expect(card).toContain('各账号结果');
+        expect(card).not.toContain('旧版 AI 摘要');
         const invalid = { ...d.layout!.sections[0], columnOrder: [1, 1, 2, 4, 5, 6] };
         expect(definitionSchema.safeParse({ ...d, layout: { ...d.layout, sections: [invalid] } }).success).toBe(false);
         expect(definitionSchema.safeParse({ ...d, layout: { ...d.layout, sections: [invalid, invalid] } }).success).toBe(false);
@@ -153,15 +154,33 @@ describe('server-only complete aggregations', () => {
         const s = new AutomationReportService({ aggregate: async (_c: unknown, _r: unknown, _o: unknown, _f: unknown, consume: Function) => { consume({ inputs: { ironRaw: 1, price: 50 } }, 'a'); throw new Error('查询上限'); } } as never);
         await expect(s.generate({} as never, definition(), new Date(), 'r', {})).rejects.toThrow('查询上限');
     });
+    it('renders mobile groups once and uses plain text even for old reports containing AI markdown', () => {
+        const card = mobileReportCard({
+            title: '检测日报', period: '2026-11-28 至 2026-11-28', computedAt: '', hasData: true,
+            notes: ['详细口径说明'], summary: '## AI 摘要', summaryPosition: 'first',
+            sections: [
+                { title: '样品总体情况', columns: ['样品数'], rows: [[43]], totals: { 样品数: 43 }, dimensionColumns: [] },
+                { title: '费用状态', columns: ['样品数', '付款状态'], rows: [[27, '已结款'], [14, '月结款'], [1, '预存款'], [1, '未结款']],
+                    totals: { 样品数: 43 }, dimensionColumns: [1] }
+            ]
+        }, 'https://example.com/report');
+        const json = JSON.stringify(card);
+        expect(json.match(/样品数：43/g)).toHaveLength(1);
+        expect(json).not.toMatch(/markdown|AI 摘要|详细口径说明|至 2026-11-28/);
+        expect(json).toContain('未结款');
+        expect(json).toContain('预存款');
+        expect(json).toContain('https://example.com/report');
+    });
     it('empty report is explicit; unbounded detail never removes complete aggregate', async () => {
         const report = await mock({}).generate({} as never, definition(), new Date(), 'r', {});
         expect(report.hasData).toBe(false);
-        expect(reportCardText(report)).toContain('合计');
+        expect(mobileReport(report).sections).toEqual([]);
+        report.hasData = true;
         report.sections = [{ title: '欠款', columns: ['客户', '金额'], rows: Array.from({ length: 1000 }, (_, i) => ['客户' + i, 10]), totals: { 样品数: 1000, 金额: 10000 } }];
-        const text = reportCardText(report);
+        const text = mobileReport(report).sections[0].blocks.join('\n');
         expect(text).toContain('样品数：1000');
         expect(text).toContain('金额：10000');
-        expect(text).toContain('共 1000 个分组');
+        expect(text).toContain('展示 5 / 1000 项');
         expect(text).not.toContain('客户999');
     });
 });

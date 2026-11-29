@@ -10,14 +10,26 @@
       </section>
     </section>
     <section v-if="draft.preview" class="layout-preview">
-      <h4>固定排版预览</h4>
+      <h4>后台完整报告预览</h4>
       <el-button v-if="draft.status === 'PENDING' && !confirmed" :disabled="disabled || busy" :loading="calculating" @click="calculate">
         {{ calculation ? '重新试算' : '用实际数据试算' }}
       </el-button>
       <p v-if="calculation" class="notice">试算使用当前授权数据和统计期间。</p>
       <ReportView :report="calculation || draft.preview" />
     </section>
-    <details><summary>查看菜单、字段与筛选规则</summary><p v-for="r in draft.requirements" :key="r.resource">{{ r.label }}：{{ r.fields.map(f=>fieldName(r.resource,f)).join('、') }}</p><div v-for="(s,i) in draft.definition.steps.filter(step => !step.metrics)" :key="i"><p v-for="(f,j) in s.filters" :key="j">{{ fieldName(s.resource,f.field) }} {{ operators[f.op]||f.op }} {{ f.value }}</p><p v-if="s.groupBy.length">分组：{{ s.groupBy.map(f=>fieldName(s.resource,f)).join('、') }}</p><p v-if="s.sumFields.length">求和：{{ s.sumFields.map(f=>fieldName(s.resource,f)).join('、') }}</p></div><p>说明要求：{{ draft.definition.instructions }}</p></details>
+    <details v-if="draft.feishuPreview" class="mobile-preview">
+      <summary>查看飞书手机版预览</summary>
+      <p class="notice">此处使用示例数据。定时推送按同一格式展示实际统计结果。</p>
+      <article>
+        <h4>{{ draft.feishuPreview.title }}</h4>
+        <p>{{ draft.feishuPreview.period }}</p>
+        <section v-for="(section, index) in draft.feishuPreview.sections" :key="index">
+          <strong>{{ section.title }}</strong>
+          <p v-for="(block, blockIndex) in section.blocks" :key="blockIndex">{{ block }}</p>
+        </section>
+      </article>
+    </details>
+    <details><summary>查看菜单、字段与筛选规则</summary><p v-for="r in draft.requirements" :key="r.resource">{{ r.label }}：{{ r.fields.map(f=>fieldName(r.resource,f)).join('、') }}</p><div v-for="(s,i) in draft.definition.steps.filter(step => !step.metrics)" :key="i"><p v-for="(f,j) in s.filters" :key="j">{{ fieldName(s.resource,f.field) }} {{ operators[f.op]||f.op }} {{ f.value }}</p><p v-if="s.groupBy.length">分组：{{ s.groupBy.map(f=>fieldName(s.resource,f)).join('、') }}</p><p v-if="s.sumFields.length">求和：{{ s.sumFields.map(f=>fieldName(s.resource,f)).join('、') }}</p></div></details>
     <p>接下来执行：{{ draft.nextRuns.map(t=>new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})).join('；') }}</p>
     <p v-for="w in draft.warnings" :key="w" class="notice">{{ w }}</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -64,7 +76,7 @@ async function confirm() {
   const draft = props.draft
   try {
     await ElMessageBox.confirm(
-      `「${draft.definition.name}」定于${automationSchedule(draft.definition.schedule)}执行。报告将按预览排版发送至${draft.destinations.map(target => target.name).join('、')}。确认启用？`,
+      `「${draft.definition.name}」定于${automationSchedule(draft.definition.schedule)}执行。报告将用飞书手机版排版发送至${draft.destinations.map(target => target.name).join('、')}。确认启用？`,
       '确认启用定时任务',
       { confirmButtonText: '确认启用', cancelButtonText: '继续修改', type: 'warning' }
     )
@@ -80,5 +92,5 @@ async function confirm() {
 }
 </script>
 <style scoped>
-.automation-draft{padding:18px;border:1px solid var(--ui-border-color,#dce4e9);border-radius:12px;background:var(--ui-bg-card,#fff);font-size:13px;line-height:1.65}.automation-draft header{display:flex;justify-content:space-between;gap:12px}.automation-draft dl{display:grid;grid-template-columns:76px 1fr;gap:8px}.automation-draft dt,.notice{color:#6d7d87}.automation-draft dd{margin:0;overflow-wrap:anywhere}.automation-draft details{border-top:1px solid #edf0f3;padding-top:10px}.layout-preview{border:1px solid #e5eaed;border-radius:8px;padding:12px;margin:14px 0}.layout-preview>h4{margin:0;color:#526875}.calculation-rules h4,.calculation-rules h5{margin:8px 0 2px}.calculation-rules ul{margin:4px 0 12px;padding-left:1.5em}.automation-draft summary{cursor:pointer}.automation-draft .el-checkbox{white-space:normal;height:auto;margin:12px 0;display:flex}.automation-draft :deep(.el-checkbox__label){white-space:normal}
+.automation-draft{padding:18px;border:1px solid var(--ui-border-color,#dce4e9);border-radius:12px;background:var(--ui-bg-card,#fff);font-size:13px;line-height:1.65}.automation-draft header{display:flex;justify-content:space-between;gap:12px}.automation-draft dl{display:grid;grid-template-columns:76px 1fr;gap:8px}.automation-draft dt,.notice{color:#6d7d87}.automation-draft dd{margin:0;overflow-wrap:anywhere}.automation-draft details{border-top:1px solid #edf0f3;padding-top:10px}.layout-preview{border:1px solid #e5eaed;border-radius:8px;padding:12px;margin:14px 0}.layout-preview>h4{margin:0;color:#526875}.calculation-rules h4,.calculation-rules h5{margin:8px 0 2px}.calculation-rules ul{margin:4px 0 12px;padding-left:1.5em}.mobile-preview article{max-width:360px;padding:12px;margin:8px 0;border:1px solid #e5eaed;border-radius:8px}.mobile-preview section{border-top:1px solid #e5eaed;padding-top:8px}.mobile-preview p{white-space:pre-line;overflow-wrap:anywhere}.automation-draft summary{cursor:pointer}.automation-draft .el-checkbox{white-space:normal;height:auto;margin:12px 0;display:flex}.automation-draft :deep(.el-checkbox__label){white-space:normal}
 </style>
