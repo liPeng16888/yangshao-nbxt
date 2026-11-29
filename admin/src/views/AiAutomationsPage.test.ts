@@ -45,7 +45,9 @@ it('revises the rendered draft by conversation and asks for a second confirmatio
     }
     if (path === base + '/drafts/latest/preview') return {
       ...latest.preview, notes: [], computedAt: '2026-11-29T02:00:00Z',
-      sections: [{ ...latest.preview!.sections[0], rows: [[17]] }]
+      sections: [{ ...latest.preview!.sections[0], rows: [[17]] }],
+      feishuPreview: { ...latest.feishuPreview, period: '2026-11-28', sourceAccounts: ['化验室'],
+        sections: [{ title: '检测明细', blocks: ['样品数：17'] }] }
     }
     if (path === base + '/drafts/latest/confirm') return { id: 'task' }
     throw new Error(`Unexpected call to ${path}`)
@@ -92,6 +94,9 @@ it('revises the rendered draft by conversation and asks for a second confirmatio
   await button('用实际数据试算').trigger('click')
   await flushPromises()
   expect(wrapper.get('.layout-preview ul').text()).toContain('17')
+  expect(wrapper.get('.mobile-preview').text()).toContain('此处显示本次试算的实际统计结果')
+  expect(wrapper.get('.mobile-preview').text()).toContain('数据来源账号：化验室')
+  expect(wrapper.get('.mobile-preview').text()).toContain('样品数：17')
   expect(confirmationCalls()).toHaveLength(0)
   confirm.mockRejectedValueOnce('cancel').mockResolvedValueOnce(undefined)
   await wrapper.get('input[type=checkbox]').setValue(true)

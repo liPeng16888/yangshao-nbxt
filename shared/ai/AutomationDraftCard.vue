@@ -1,7 +1,7 @@
 <template>
   <article class="automation-draft">
     <header><strong>{{ draft.definition.name }}</strong><el-tag>{{ confirmed ? '已启用' : draft.status === 'PENDING' ? '待核对' : '草稿已失效' }}</el-tag></header>
-    <dl><dt>数据账号</dt><dd>{{ Object.values(draft.accounts).join('、') }}</dd><dt>执行时间</dt><dd>{{ automationSchedule(draft.definition.schedule) }}</dd><dt>统计期间</dt><dd>{{ automationPeriod(draft.definition.period) }}</dd><dt>报告类型</dt><dd>{{ draft.definition.kind==='report'?'检测样品与收入账单双口径':draft.definition.kind==='sample_payment'?'检测样品与费用状态统计':draft.definition.kind==='overdue'?`仅未结款样品，满 ${draft.definition.overdueDays} 天`:'自定义读取统计' }}</dd><dt>接收位置</dt><dd>{{ draft.destinations.map(x=>x.name).join('、') }}</dd><dt>发送条件</dt><dd>{{ draft.definition.sendWhen==='always'?'每次发送（无数据也说明）':'仅有匹配数据时发送' }}</dd><dt>模型</dt><dd>{{ modelName || draft.definition.modelId }}</dd></dl>
+    <dl><dt>数据账号</dt><dd>{{ Object.values(draft.accounts).join('、') }}</dd><dt>执行时间</dt><dd>{{ automationSchedule(draft.definition.schedule) }}</dd><dt>统计期间</dt><dd>{{ automationPeriod(draft.definition.period) }}</dd><dt>报告类型</dt><dd>{{ draft.definition.kind==='report'?'检测样品与收入账单双口径':draft.definition.kind==='sample_revenue'?'检测样品与充值收入':draft.definition.kind==='sample_payment'?'检测样品与费用状态统计':draft.definition.kind==='overdue'?`仅未结款样品，满 ${draft.definition.overdueDays} 天`:'自定义读取统计' }}</dd><dt>接收位置</dt><dd>{{ draft.destinations.map(x=>x.name).join('、') }}</dd><dt>发送条件</dt><dd>{{ draft.definition.sendWhen==='always'?'每次发送（无数据也说明）':'仅有匹配数据时发送' }}</dd><dt>模型</dt><dd>{{ modelName || draft.definition.modelId }}</dd></dl>
     <section v-if="draft.calculationRules?.length" class="calculation-rules">
       <h4>计算口径</h4>
       <section v-for="(rule, index) in draft.calculationRules" :key="index">
@@ -17,16 +17,18 @@
       <p v-if="calculation" class="notice">试算使用当前授权数据和统计期间。</p>
       <ReportView :report="calculation || draft.preview" />
     </section>
-    <details v-if="draft.feishuPreview" class="mobile-preview">
+    <details v-if="feishuPreview" class="mobile-preview" :open="Boolean(calculation?.feishuPreview)">
       <summary>查看飞书手机版预览</summary>
-      <p class="notice">此处使用示例数据。定时推送按同一格式展示实际统计结果。</p>
+      <p class="notice">{{ calculation?.feishuPreview ? '此处显示本次试算的实际统计结果。' : '此处使用示例数据。定时推送按同一格式展示实际统计结果。' }}</p>
       <article>
-        <h4>{{ draft.feishuPreview.title }}</h4>
-        <p>{{ draft.feishuPreview.period }}</p>
-        <section v-for="(section, index) in draft.feishuPreview.sections" :key="index">
+        <h4>{{ feishuPreview.title }}</h4>
+        <p>{{ feishuPreview.period }}</p>
+        <p v-if="feishuPreview.sourceAccounts?.length">数据来源账号：{{ feishuPreview.sourceAccounts.join('、') }}</p>
+        <section v-for="(section, index) in feishuPreview.sections" :key="index">
           <strong>{{ section.title }}</strong>
           <p v-for="(block, blockIndex) in section.blocks" :key="blockIndex">{{ block }}</p>
         </section>
+        <p v-for="note in feishuPreview.notes" :key="note">{{ note }}</p>
       </article>
     </details>
     <details><summary>查看菜单、字段与筛选规则</summary><p v-for="r in draft.requirements" :key="r.resource">{{ r.label }}：{{ r.fields.map(f=>fieldName(r.resource,f)).join('、') }}</p><div v-for="(s,i) in draft.definition.steps.filter(step => !step.metrics)" :key="i"><p v-for="(f,j) in s.filters" :key="j">{{ fieldName(s.resource,f.field) }} {{ operators[f.op]||f.op }} {{ f.value }}</p><p v-if="s.groupBy.length">分组：{{ s.groupBy.map(f=>fieldName(s.resource,f)).join('、') }}</p><p v-if="s.sumFields.length">求和：{{ s.sumFields.map(f=>fieldName(s.resource,f)).join('、') }}</p></div></details>
@@ -37,12 +39,12 @@
   </article>
 </template>
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import ReportView from './AutomationReport.vue'
 import {aiClient} from './client'
 import {menuCatalog} from '../../server/src/ai/ai-menu-catalog'
-import {automationPeriod,automationSchedule,type AutomationDraft,type AutomationReport} from './automation-types'
+import {automationPeriod,automationSchedule,type AutomationDraft,type AutomationReport,type FeishuAutomationPreview} from './automation-types'
 const props=defineProps<{draft:AutomationDraft;apiBase?:string;disabled?:boolean;modelName?:string}>()
 const emit=defineEmits<{confirmed:[id:string]}>(),reviewed=ref(false),busy=ref(false),confirmed=ref(props.draft.status==='CONFIRMED'),error=ref('')
 const operators:Record<string,string>={eq:'等于',ne:'不等于',gt:'大于',gte:'大于等于',lt:'小于',lte:'小于等于',contains:'包含'}
@@ -50,7 +52,9 @@ const fieldName=(r:string,f:string)=>menuCatalog.find(c=>c.key===r)?.fields.find
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
-const calculation = ref<AutomationReport>()
+type TrialReport = AutomationReport & { feishuPreview?: FeishuAutomationPreview }
+const calculation = ref<TrialReport>()
+const feishuPreview = computed(() => calculation.value?.feishuPreview ?? props.draft.feishuPreview)
 const calculating = ref(false)
 
 async function calculate() {
@@ -59,7 +63,7 @@ async function calculate() {
   calculating.value = true
   error.value = ''
   try {
-    calculation.value = await aiClient('admin', props.apiBase)<AutomationReport>(
+    calculation.value = await aiClient('admin', props.apiBase)<TrialReport>(
       `/admin/ai/automations/drafts/${props.draft.id}/preview`, { method: 'POST' }
     )
   } catch (cause) {

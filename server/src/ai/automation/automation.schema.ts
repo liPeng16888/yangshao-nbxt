@@ -47,7 +47,7 @@ export const stepSchema = z.object({
 }).strict();
 export const definitionSchema = z.object({
     name: z.string().trim().min(1).max(80),
-    kind: z.enum(['report', 'sample_payment', 'overdue', 'custom']),
+    kind: z.enum(['report', 'sample_payment', 'sample_revenue', 'overdue', 'custom']),
     ownerIds: z.array(z.string().min(1).max(100)).min(1).max(20).refine(v => new Set(v).size === v.length, '账号不能重复'),
     schedule: scheduleSchema,
     period: z.enum(['yesterday', 'previous_week', 'previous_month', 'current']),
@@ -131,6 +131,11 @@ export type Schedule = z.infer<typeof scheduleSchema>;
 export function reportSectionSpecs(d: Pick<Definition, 'kind' | 'overdueDays' | 'steps'>) {
     if (d.kind === 'report')
         return [{ title: '检测与收入账单双口径', columns: ['账号', '检测样品数', '检测样品金额（元）', '未填金额样品数', '账单样品数', '收入账单金额（元）'] }];
+    if (d.kind === 'sample_revenue')
+        return [
+            { title: '检测样品与总收入', columns: ['账号', '检测样品数', '总收入（元）', '其中充值款（元）', '样品平均单价（元）'] },
+            { title: '按费用状态统计', columns: ['费用状态', '检测样品数', '计入总收入的样品金额（元）', '样品平均单价（元）'] }
+        ];
     if (d.kind === 'sample_payment')
         return [
             { title: '检测样品汇总', columns: ['账号', '检测样品数', '样品总金额（元）', '平均单价（元）', '未填金额样品数'] },
@@ -146,7 +151,13 @@ export function reportSectionSpecs(d: Pick<Definition, 'kind' | 'overdueDays' | 
         return { title: entry?.label || step.resource, columns: ['账号', ...step.groupBy.map(label), '记录数', ...step.sumFields.flatMap(field => [label(field) + '合计', label(field) + '有效值数量'])] };
     });
 }
+export const sampleRevenueNotes = [
+    '总收入为非预存款样品登记金额加有效充值实付金额。赠送、期初余额和已冲正充值不计入。',
+    '预存款消费只计样品数，金额和平均单价均排除。平均单价按已填金额的非预存款样品计算，充值款不参与平均。'
+];
+
 export function calculationRules(d: Definition) {
+    if (d.kind === 'sample_revenue') return [{ title: '检测样品与收入统计口径', lines: sampleRevenueNotes }];
     if (d.kind === 'sample_payment') return [{ title: '检测样品与费用状态', lines: [
         '统计所选账号内有检测输入的样品，排除空白预留行。',
         '总金额累加已填写的样品金额。平均单价按已填金额样品数计算，0 元计入，缺失金额另列。',
@@ -184,8 +195,13 @@ export function requirements(d: Definition): {
 }[] {
     if (d.kind === 'report')
         return [{ resource: 'samples', fields: [...labDetectionInputFields.map(f => 'inputs.' + f), 'inputs.price'] }, { resource: 'income', fields: ['date', 'sampleCount', 'totalAmount'] }];
-    if (d.kind === 'sample_payment')
-        return [{ resource: 'samples', fields: [...labDetectionInputFields.map(f => 'inputs.' + f), 'inputs.price', 'inputs.paymentStatus'] }];
+    if (d.kind === 'sample_payment' || d.kind === 'sample_revenue') {
+        const sampleFields = [...labDetectionInputFields.map(f => 'inputs.' + f), 'inputs.price', 'inputs.paymentStatus'];
+        return [
+            { resource: 'samples', fields: sampleFields },
+            ...(d.kind === 'sample_revenue' ? [{ resource: 'prepaidRecharges' as const, fields: ['rechargeDate', 'paidAmount', 'isOpeningBalance', 'reversedAt'] }] : [])
+        ];
+    }
     if (d.kind === 'overdue')
         return [{ resource: 'unsettled', fields: ['date', 'customer', 'amount', 'paymentStatus', 'sampleNumber'] }];
     return d.steps.map(s => ({ resource: s.resource as Resource, fields: [...new Set([...stepFields(s), ...(s.scope === 'period' ? dateDependencies[s.resource as Resource] || [] : [])])] }));

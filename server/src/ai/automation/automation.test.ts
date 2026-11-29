@@ -76,6 +76,33 @@ describe('server-only complete aggregations', () => {
         expect(report.sections[1].presentation).toBe('list');
         expect(layoutPreview(d)?.sections.map(section => section.columns)).toEqual(report.sections.map(section => section.columns));
     });
+    it('adds actual recharge money once and excludes prepaid samples from revenue and average', async () => {
+        const d = definitionSchema.parse({
+            ...definition(), kind: 'sample_revenue',
+            layout: { title: '日报', summaryPosition: 'hidden', sections: [
+                { section: 1, title: '检测与收入', presentation: 'list' },
+                { section: 2, title: '费用状态', presentation: 'list' }
+            ] }
+        });
+        const sample = (owner: string, price: number | null, paymentStatus: string) =>
+            ({ owner, row: { inputs: { ironRaw: 1, price, paymentStatus } } });
+        const report = await mock({
+            samples: [sample('a', 60, '已结款'), sample('a', 0, '未结款'), sample('b', 80, '预存款'), sample('b', null, '月结款')],
+            prepaidRecharges: [
+                { owner: 'b', row: { paidAmount: 500, giftAmount: 50 } },
+                { owner: 'a', row: { paidAmount: 200, isOpeningBalance: true } },
+                { owner: 'b', row: { paidAmount: 100, reversedAt: '2026-10-12T00:00:00Z' } }
+            ]
+        }).generate({} as never, d, new Date('2026-10-12T00:00:00Z'), 'r', { a: '甲', b: '乙' }, ['化验室甲', '化验室乙']);
+        expect(requirements(d)[1]).toEqual({ resource: 'prepaidRecharges', fields: ['rechargeDate', 'paidAmount', 'isOpeningBalance', 'reversedAt'] });
+        expect(report.sections[0].rows[0]).toEqual(['合计', 4, '560.00', '500.00', '30.00']);
+        expect(report.sections[1].rows).toContainEqual(['预存款', 1, '0.00', '—']);
+        expect(mobileReport(report).sourceAccounts).toEqual(['化验室甲', '化验室乙']);
+        const card = JSON.stringify(mobileReportCard(report, 'https://example.com/report'));
+        expect(card.indexOf('数据来源账号')).toBeLessThan(card.indexOf('检测与收入'));
+        expect(card).toContain('预存款消费只计样品数');
+        expect(card).not.toContain('AI 说明');
+    });
     it('uses the reviewed list layout and column order for both preview and computed data', async () => {
         const d = definitionSchema.parse({
             ...definition(),

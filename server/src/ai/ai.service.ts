@@ -271,7 +271,7 @@ export class AiService {
         const automationTools: ToolSet = automationAllowed ? {
           automation_capabilities:tool({description:'获取可创建的只读自动化菜单、当前选中账号、模型和允许推送的飞书位置。先读取此信息，不猜测ID。北京时间。',inputSchema:z.object({}).strict(),execute:()=>safeExecute(()=>this.automations!.capabilities(user,ownerIds))}),
           prepare_automation:tool({
-            description: '生成待核对的只读统计草稿。新组合统计用 kind=custom，每个 steps 项对应一个报告分区。filters 为同时满足的条件，groupBy 使用能力列表中的授权字段。metrics 支持 count（可指定字段统计非空，missing=true 计空）、sum、average、share（of 引用同分区计数或求和）。orderBy 通过指标 id 排序，limit 仅截取展示行。accountGrouping=combined 将所选账号合并，默认按账号分别统计。只统计实际检测样品时使用 samples + samplePopulation=detected。检测总览与按费用状态分组可用两个 steps，分别配置所需指标。生成 layout，按 1 开始引用全部分区，未知列顺序时省略 columnOrder。report、sample_payment、overdue 是已定义的专用口径，仅在完全符合明确需求时使用。缺字段、口径、接收位置或执行时间时先询问。只生成草稿，不启用或推送。',
+            description: '生成待核对的只读统计草稿。新组合统计用 kind=custom，每个 steps 项对应一个报告分区。filters 为同时满足的条件，groupBy 使用能力列表中的授权字段。metrics 支持 count（可指定字段统计非空，missing=true 计空）、sum、average、share（of 引用同分区计数或求和）。orderBy 通过指标 id 排序，limit 仅截取展示行。accountGrouping=combined 将所选账号合并，默认按账号分别统计。只统计实际检测样品时使用 samples + samplePopulation=detected。检测总览与按费用状态分组可用两个 steps，分别配置所需指标。生成 layout，按 1 开始引用全部分区，未知列顺序时省略 columnOrder。需要把有效预充值实付单列并计入总收入，同时排除预存款消费金额和平均单价时，用 sample_revenue，两个分区分别是总览和费用状态。report、sample_payment、overdue 是其他专用口径，仅在完全符合明确需求时使用。缺字段、口径、接收位置或执行时间时先询问。只生成草稿，不启用或推送。',
             inputSchema:composedDraftSchema,
             execute:args=>{
               if (!args.definition.layout) return Promise.resolve({ error: '请先给出报告排版和数据展示方式，再生成草稿' })

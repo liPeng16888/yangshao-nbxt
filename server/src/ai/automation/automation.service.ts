@@ -89,7 +89,8 @@ export class AutomationService {
             }
         }
         const accounts = await this.prisma.user.findMany({ where: { id: { in: d.ownerIds } }, select: { id: true, account: true, username: true } });
-        return { user, model, targets, names: Object.fromEntries(accounts.map(a => [a.id, `${a.username || a.account}（${a.account}）`])), hash: digest({ actor: user.id, role: user.role, version: user.permissionVersion, settings: settings.revision, permissions, model: [model.id, model.updatedAt], bot: [cfg.appId, cfg.revision], targets }), needed };
+        const sourceAccounts = d.ownerIds.map(id => accounts.find(a => a.id === id)?.username || '未命名账号');
+        return { user, model, targets, sourceAccounts, names: Object.fromEntries(accounts.map(a => [a.id, `${a.username || a.account}（${a.account}）`])), hash: digest({ actor: user.id, role: user.role, version: user.permissionVersion, settings: settings.revision, permissions, model: [model.id, model.updatedAt], bot: [cfg.appId, cfg.revision], targets }), needed };
     }
     async capabilities(user: CurrentUser, scopeIds?: string[]) {
         user = await this.assertManage(user);
@@ -124,6 +125,7 @@ export class AutomationService {
         const reportColumns = {
             report: reportSectionSpecs({ kind: 'report', overdueDays: 30, steps: [] })[0].columns,
             sample_payment: reportSectionSpecs({ kind: 'sample_payment', overdueDays: 30, steps: [] }).map(section => section.columns),
+            sample_revenue: reportSectionSpecs({ kind: 'sample_revenue', overdueDays: 30, steps: [] }).map(section => section.columns),
             overdue: reportSectionSpecs({ kind: 'overdue', overdueDays: 30, steps: [] })[0].columns
         };
         const calculations = {
@@ -197,7 +199,7 @@ export class AutomationService {
         const d = definitionSchema.parse(row.definition), t = row.taskId ? await this.task(user, row.taskId) : undefined;
         const auth = await this.validate(t ? await this.actor(t.creatorId) : user, d);
         const result = { id: row.id, conversationId: row.conversationId, taskId: row.taskId, status: row.status, expiresAt: row.expiresAt, definition: d, accounts: auth.names, modelName: auth.model.name, destinations: auth.targets.map(t => ({ id: t.id, name: t.name })), requirements: auth.needed.map(r => ({ resource: r.resource, label: catalog.find(c => c.key === r.resource)?.label, fields: r.fields })), nextRuns: nextTimes(d.schedule, new Date()), timezone: 'Asia/Shanghai', warnings: ['群报告对目标群内成员可见。', '首次核对并启用后，任务将按计划自动执行。'] };
-        const preview = layoutPreview(d);
+        const preview = layoutPreview(d, auth.sourceAccounts);
         return { ...result, preview, feishuPreview: preview ? mobileReport(preview) : undefined, calculationRules: calculationRules(d), reviewText: reviewText(result) };
     }
     async conversationDrafts(user: CurrentUser, conversationId: string) {
@@ -267,11 +269,11 @@ export class AutomationService {
         const report = await this.preview(user, draft.definition, creator);
         const current = await this.prisma.aiAutomationDraft.findFirst({ where: { id, actorId: user.id, status: 'PENDING', expiresAt: { gt: new Date() } }, select: { id: true } });
         if (!current) throw new ConflictException('草稿已失效，请使用最新草稿试算');
-        return report;
+        return { ...report, feishuPreview: mobileReport(report) };
     }
     async preview(user: CurrentUser, input: unknown, creator = user) {
         const d = definitionSchema.parse(input), a = await this.validate(creator, d);
-        const report = await this.reports.generate(a.user, d, new Date(), 'preview:' + randomUUID(), a.names);
+        const report = await this.reports.generate(a.user, d, new Date(), 'preview:' + randomUUID(), a.names, a.sourceAccounts);
         if ((await this.validate(creator, d)).hash !== a.hash)
             throw new ForbiddenException('预览期间权限变化');
         await this.audit(user.id, 'AUTOMATION_PREVIEW', { ownerIds: d.ownerIds });

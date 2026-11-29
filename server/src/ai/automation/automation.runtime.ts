@@ -49,7 +49,7 @@ export class AutomationRuntime implements OnApplicationBootstrap, BeforeApplicat
             if (user.role !== run.task.creatorRole)
                 throw new ForbiddenException('任务创建者身份已变化');
             const auth = await this.service.validate(user, d, true);
-            const report = await this.reports.generate(user, d, run.scheduledFor, run.id, auth.names);
+            const report = await this.reports.generate(user, d, run.scheduledFor, run.id, auth.names, auth.sourceAccounts);
             const fresh = await this.service.validate(user, d, true);
             if (fresh.hash !== auth.hash)
                 throw new ForbiddenException('报告生成期间授权发生变化');

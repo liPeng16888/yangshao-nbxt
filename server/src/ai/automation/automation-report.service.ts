@@ -5,7 +5,7 @@ import type { CurrentUser } from '../../auth/current-user';
 import { hasLabDetectionInput } from '../../common/lab';
 import { createCalculation } from './automation-calculation';
 import { catalog, type Resource } from '../ai.catalog';
-import { beijingDate, matchesFilter, periodRange, reportSectionSpecs, requirements, valueAt, type Definition } from './automation.schema';
+import { beijingDate, matchesFilter, periodRange, reportSectionSpecs, requirements, sampleRevenueNotes, valueAt, type Definition } from './automation.schema';
 export interface AutomationReport {
     title: string;
     period: string;
@@ -14,6 +14,8 @@ export interface AutomationReport {
     summary?: string;
     summaryPosition?: 'first' | 'last' | 'hidden';
     notes: string[];
+    sourceAccounts?: string[];
+    mobileNotes?: string[];
     sections: {
         title: string;
         columns: string[];
@@ -33,7 +35,7 @@ function applyLayout(report: AutomationReport, definition: Definition): Automati
         const dimensionCount = definition.kind === 'overdue' ? 2 : definition.kind === 'custom'
             ? (step.accountGrouping === 'combined' ? 0 : 1) + step.groupBy.length : 1;
         section.dimensionColumns = Array.from({ length: dimensionCount }, (_, index) => index);
-        if ((definition.kind === 'report' || definition.kind === 'sample_payment' && i === 0) && section.rows.length)
+        if ((definition.kind === 'report' || ['sample_payment', 'sample_revenue'].includes(definition.kind) && i === 0) && section.rows.length)
             section.totalRowIndex = section.rows.length - 1;
     });
     if (!layout) return report;
@@ -58,14 +60,20 @@ function applyLayout(report: AutomationReport, definition: Definition): Automati
     };
 }
 
-export function layoutPreview(d: Definition): AutomationReport | undefined {
+export function layoutPreview(d: Definition, sourceAccounts?: string[]): AutomationReport | undefined {
     if (!d.layout) return undefined;
     const sample = (columns: string[]) => columns.map((column, index) =>
         (index === 0 ? '示例账号' : /日期/.test(column) ? '示例日期' : /数量|样品数|记录数|账龄/.test(column) ? 8 : /金额|合计/.test(column) ? '160.00' : '示例值'));
     return applyLayout({
-        title: d.name, period: '统计期间示意', computedAt: '', hasData: true,
+        title: d.name, period: '统计期间示意', computedAt: '', hasData: true, sourceAccounts,
+        ...(d.kind === 'sample_revenue' ? { mobileNotes: sampleRevenueNotes } : {}),
         sections: reportSectionSpecs(d).map((spec, index) => {
             const example = sample(spec.columns);
+            if (d.kind === 'sample_revenue') {
+                return { ...spec, rows: index === 0
+                    ? [['示例账号', 9, '660.00', '500.00', '20.00'], ['合计', 9, '660.00', '500.00', '20.00']]
+                    : [['已结款', 8, '160.00', '20.00'], ['预存款', 1, '0.00', '—']] };
+            }
             if (d.kind === 'sample_payment') {
                 return { ...spec, rows: index === 0
                     ? [['示例账号', 8, '160.00', '20.00', 0], ['合计', 8, '160.00', '20.00', 0]]
@@ -88,9 +96,9 @@ export function layoutPreview(d: Definition): AutomationReport | undefined {
 @Injectable()
 export class AutomationReportService {
     constructor(private readonly reads: AiReadService) { }
-    async generate(user: CurrentUser, d: Definition, scheduled: Date, runId: string, names: Record<string, string>): Promise<AutomationReport> {
+    async generate(user: CurrentUser, d: Definition, scheduled: Date, runId: string, names: Record<string, string>, sourceAccounts = Object.values(names)): Promise<AutomationReport> {
         const range = periodRange(d.period, scheduled);
-        const report: AutomationReport = { title: d.name, period: range ? `${range.startDate} 至 ${range.endDate}` : `截至 ${beijingDate(scheduled)}`, computedAt: new Date().toISOString(), hasData: false, sections: [], notes: [] };
+        const report: AutomationReport = { title: d.name, period: range ? `${range.startDate} 至 ${range.endDate}` : `截至 ${beijingDate(scheduled)}`, computedAt: new Date().toISOString(), hasData: false, sections: [], notes: [], sourceAccounts };
         const sectionSpecs = reportSectionSpecs(d);
         const needed = requirements(d);
         const context = { user, ownerId: [...d.ownerIds].sort()[0], ownerIds: [...d.ownerIds].sort(), conversationId: 'automation:' + runId, grants: {} };
@@ -121,7 +129,8 @@ export class AutomationReportService {
             report.hasData = total.detected > 0 || total.incomeCount > 0 || !total.income.isZero();
             report.notes.push('检测数量按已有检测输入判定，空预留行不计；缺失金额不作为已确认的零。收入账单包含有效充值实付金额、预存款消费不重复计入，收入账单金额不代表实收现金。');
         }
-        else if (d.kind === 'sample_payment') {
+        else if (d.kind === 'sample_payment' || d.kind === 'sample_revenue') {
+            const includeRecharges = d.kind === 'sample_revenue';
             const statuses = ['已结款', '未结款', '月结款', '预存款', '未选择'];
             const empty = () => ({ count: 0, priced: 0, amount: new Prisma.Decimal(0) });
             const perAccount = new Map(d.ownerIds.map(id => [id, empty()]));
@@ -131,7 +140,7 @@ export class AutomationReportService {
                 const inputs = row.inputs || {};
                 if (!hasLabDetectionInput(inputs)) return;
                 const status = perStatus.has(inputs.paymentStatus) ? inputs.paymentStatus : '未选择';
-                const amount = typeof inputs.price === 'number' && Number.isFinite(inputs.price)
+                const amount = (!includeRecharges || status !== '预存款') && typeof inputs.price === 'number' && Number.isFinite(inputs.price)
                     ? new Prisma.Decimal(inputs.price).toDecimalPlaces(2) : undefined;
                 for (const bucket of [total, perAccount.get(owner)!, perStatus.get(status)!]) {
                     bucket.count++;
@@ -141,18 +150,33 @@ export class AutomationReportService {
                     }
                 }
             });
-            const accountRow = (name: string, bucket: typeof total) => [
-                name, bucket.count, bucket.amount.toFixed(2), bucket.priced ? bucket.amount.div(bucket.priced).toFixed(2) : '—',
-                bucket.count - bucket.priced
-            ];
-            const accountRows = [...perAccount].map(([id, bucket]) => accountRow(names[id] || id, bucket));
+            const recharges = new Map(d.ownerIds.map(id => [id, new Prisma.Decimal(0)]));
+            let rechargeTotal = new Prisma.Decimal(0);
+            if (includeRecharges) {
+                await read('prepaidRecharges', needed[1].fields, (row, owner) => {
+                    if (row.reversedAt || row.isOpeningBalance || typeof row.paidAmount !== 'number' || !Number.isFinite(row.paidAmount))
+                        return;
+                    const paid = new Prisma.Decimal(row.paidAmount).toDecimalPlaces(2);
+                    recharges.set(owner, recharges.get(owner)!.plus(paid));
+                    rechargeTotal = rechargeTotal.plus(paid);
+                });
+                report.mobileNotes = sampleRevenueNotes;
+                report.notes.push(...sampleRevenueNotes);
+            }
+            const average = (bucket: typeof total) => bucket.priced ? bucket.amount.div(bucket.priced).toFixed(2) : '—';
+            const accountRow = (name: string, bucket: typeof total, prepaid: Prisma.Decimal) => includeRecharges
+                ? [name, bucket.count, bucket.amount.plus(prepaid).toFixed(2), prepaid.toFixed(2), average(bucket)]
+                : [name, bucket.count, bucket.amount.toFixed(2), average(bucket), bucket.count - bucket.priced];
+            const accountRows = [...perAccount].map(([id, bucket]) => accountRow(names[id] || id, bucket, recharges.get(id)!));
             report.sections.push(
-                { ...sectionSpecs[0], rows: [...accountRows, accountRow('合计', total)] },
-                { ...sectionSpecs[1], rows: [...perStatus].map(([status, bucket]) =>
-                    [status, bucket.count, bucket.amount.toFixed(2), bucket.count - bucket.priced]) }
+                { ...sectionSpecs[0], rows: [...accountRows, accountRow('合计', total, rechargeTotal)] },
+                { ...sectionSpecs[1], rows: [...perStatus].map(([status, bucket]) => [
+                    status, bucket.count, bucket.amount.toFixed(2), includeRecharges ? average(bucket) : bucket.count - bucket.priced
+                ]) }
             );
-            report.hasData = total.count > 0;
-            report.notes.push('只统计已有检测输入的样品。金额按样品登记金额计算。平均单价为总金额除以已填写有效金额的样品数，含 0 元，排除未填金额。费用状态按试算或运行时的当前记录归类。');
+            report.hasData = total.count > 0 || !rechargeTotal.isZero();
+            if (!includeRecharges)
+                report.notes.push('只统计已有检测输入的样品。金额按样品登记金额计算。平均单价为总金额除以已填写有效金额的样品数，含 0 元，排除未填金额。费用状态按试算或运行时的当前记录归类。');
         }
         else if (d.kind === 'overdue') {
             const groups = new Map<string, {

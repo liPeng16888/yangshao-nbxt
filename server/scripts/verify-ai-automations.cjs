@@ -102,6 +102,15 @@ async function main(){
       assert.equal(actual.title,'最终排版')
       assert.equal(actual.summary,undefined)
     })
+    await check('sample revenue uses authorized recharge rows, excludes balances and prepaid consumption, and names source accounts',async()=>{
+      const member=await prisma.sharedPrepaidMember.create({data:{phone:'13900000001',createdById:'a'}})
+      await prisma.sharedPrepaidRecharge.create({data:{idempotencyKey:'yesterday-recharge',paidAmount:500,giftAmount:50,totalAmount:550,remainingAmount:550,memberId:member.id,ownerFrontendUserId:'a',actorUserId:'a',rechargeDate:date}})
+      const report=await service.preview(rootUser,{...d(),kind:'sample_revenue'})
+      assert.deepEqual(report.sourceAccounts,['实验室a','实验室b'])
+      assert.deepEqual(report.sections[0].rows.at(-1),['合计',70,'1270.00','600.00','10.00'])
+      assert.deepEqual(report.sections[1].rows.find(row=>row[0]==='预存款'),['预存款',1,'0.00','—'])
+      assert(report.mobileNotes.some(note=>note.includes('预存款消费只计样品数')))
+    })
     console.log(`AUTOMATION VERIFICATION: ${passed} checks passed; isolated SQL, no real sends or business database changes`)
     if(process.env.AI_AUTOMATION_ISOLATED_PREVIEW==='1'){
       await prisma.user.update({where:{id:'root'},data:{username:'隔离测试管理员',passwordHash:await require('bcryptjs').hash('Automation-test-2026',10)}})
