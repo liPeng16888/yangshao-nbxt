@@ -168,8 +168,9 @@ async function main() {
       assert.equal(await prisma.medicineInventoryMovement.count(), 2)
     })
     await check('recharge and reversal are scoped and shared balance is not exposed', async () => {
-      await change('prepaidRecharges', 'create', { phone: '13000000001', rechargeDate: date, paidAmount: 100, giftAmount: 10, isOpeningBalance: false })
+      await change('prepaidRecharges', 'create', { phone: '13000000001', customerName: '验收预充值客户', rechargeDate: date, paidAmount: 100, giftAmount: 10, isOpeningBalance: false })
       const recharge = await prisma.sharedPrepaidRecharge.findFirst({ where: { ownerFrontendUserId: 'a' } }); rechargeId = recharge.id
+      assert.equal((await prisma.sharedPrepaidMember.findUnique({ where: { id: recharge.memberId } })).customerName, '验收预充值客户')
       await prisma.sharedPrepaidRecharge.create({ data: { memberId: recharge.memberId, ownerFrontendUserId: 'b', rechargeDate: date, paidAmount: 999, giftAmount: 0, totalAmount: 999, remainingAmount: 999, actorUserId: 'b', idempotencyKey: 'fixture-b-recharge' } })
       assert.equal((await business.query(context, 'prepaidCustomers', date)).rows[0].remainingAmount, 110)
       await change('prepaidRecharges', 'reverse', { reason: '验收冲正' }, rechargeId)
