@@ -208,6 +208,7 @@ function makeStatefulApprovalHarness(options: {
             return { count: 1 }
           }
         },
+        labSampleFeishuNotice: { updateMany: async () => ({ count: 0 }) },
         reminder: {
           create: async ({ data }: any) => {
             if (options.failReminder) throw new Error('reminder write failed')
@@ -264,7 +265,9 @@ describe('LabSampleChangeRequestsService frontend lifecycle', () => {
   }
   const transaction = {
     $queryRaw: vi.fn(),
-    labSampleChangeRequest: { findUnique: vi.fn(), update: vi.fn() },
+    labSampleChangeRequest: { ...prisma.labSampleChangeRequest, findUnique: vi.fn(), update: vi.fn() },
+    aiFeishuConfig: { findUnique: vi.fn() },
+    labSampleFeishuNotice: { create: vi.fn(), updateMany: vi.fn() },
     labSheet: { findUnique: vi.fn() },
     sampleBlock: { findUnique: vi.fn(), update: vi.fn() },
     customer: { findMany: vi.fn() },
@@ -328,7 +331,18 @@ describe('LabSampleChangeRequestsService frontend lifecycle', () => {
     expect(prisma.labSampleChangeRequest.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ requestedChanges: { paymentStatus: '预存款', prepaidMember } })
     })
-    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(transaction.sampleBlock.update).not.toHaveBeenCalled()
+  })
+
+  it('queues newly submitted requests in the same transaction only when Feishu approvals are enabled', async () => {
+    transaction.aiFeishuConfig.findUnique.mockResolvedValueOnce({ enabled: true, sampleApprovalsEnabled: true, appId: 'admin-app' })
+    await service.createForFrontend(frontendUser, validCreateDto(), grants)
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+    expect(transaction.labSampleFeishuNotice.create).toHaveBeenCalledWith({ data: { requestId: 'request-1', appId: 'admin-app' } })
+
+    transaction.aiFeishuConfig.findUnique.mockResolvedValueOnce({ enabled: true, sampleApprovalsEnabled: false, appId: 'admin-app' })
+    await service.createForFrontend(frontendUser, validCreateDto(), grants)
+    expect(transaction.labSampleFeishuNotice.create).toHaveBeenCalledTimes(1)
   })
 
   it('creates a server-normalized pending request for a historical sample', async () => {
@@ -520,7 +534,8 @@ describe('LabSampleChangeRequestsService admin review', () => {
     sampleBlock: { findUnique: vi.fn(), update: vi.fn() },
     customer: { findMany: vi.fn() },
     monthlySettlementRecord: { findMany: vi.fn(), updateMany: vi.fn() },
-    reminder: { create: vi.fn() }
+    reminder: { create: vi.fn() },
+    labSampleFeishuNotice: { updateMany: vi.fn() }
   }
   const auth = { assertAccessGrant: vi.fn() }
   const adminAccess = { getAllowedFrontendUserIds: vi.fn(), parseFrontendUserIds: vi.fn() }
@@ -801,11 +816,12 @@ describe('LabSampleChangeRequestsService admin review', () => {
     expect(transaction.sampleBlock.update).not.toHaveBeenCalled()
   })
 
-  it('serializes two concurrent approvals and commits side effects only once', async () => {
+  it('serializes concurrent Feishu and web approvals and commits side effects only once', async () => {
     const harness = makeStatefulApprovalHarness({ holdFirstRequestForConcurrency: true })
 
+    const assertCurrent = vi.fn()
     const outcomes = await Promise.allSettled([
-      harness.service.approveForAdmin(rootAdmin, 'request-1', {}),
+      harness.service.approveForAdmin(rootAdmin, 'request-1', {}, { assertCurrent }),
       harness.service.approveForAdmin(rootAdmin, 'request-1', {})
     ])
 
@@ -818,6 +834,8 @@ describe('LabSampleChangeRequestsService admin review', () => {
     expect(harness.counters.sampleUpdates).toBe(1)
     expect(harness.state.logs).toHaveLength(1)
     expect(harness.state.reminders).toHaveLength(1)
+    expect(assertCurrent).toHaveBeenCalledTimes(1)
+    expect(harness.state.request).toHaveProperty('reviewChannel', 'FEISHU')
     expect(harness.state.request.status).toBe(LabSampleChangeRequestStatus.APPROVED)
   })
 

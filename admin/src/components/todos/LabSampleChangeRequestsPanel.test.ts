@@ -102,8 +102,8 @@ const stubs = {
   ElEmpty: defineComponent({ name: 'ElEmpty', props: ['description'], template: '<div>{{ description }}</div>' })
 }
 
-function mountPanel() {
-  return mount(LabSampleChangeRequestsPanel, { global: { stubs, directives: { loading: () => undefined } } })
+function mountPanel(requestId?: string) {
+  return mount(LabSampleChangeRequestsPanel, { props: { requestId }, global: { stubs, directives: { loading: () => undefined } } })
 }
 
 beforeEach(() => {
@@ -117,6 +117,27 @@ beforeEach(() => {
 })
 
 describe('LabSampleChangeRequestsPanel', () => {
+  it('opens the exact request from Feishu and refreshes its approval channel and status', async () => {
+    vi.useFakeTimers()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const wrapper = mountPanel(pendingSummary.id)
+    try {
+      await flushPromises()
+      expect(api.getAdminLabSampleChangeRequest).toHaveBeenCalledWith(pendingSummary.id)
+      expect(wrapper.get('.dialog-stub').text()).toContain('待审核')
+      api.getAdminLabSampleChangeRequest.mockResolvedValue({ ...pendingDetail, status: 'APPROVED', reviewChannel: 'FEISHU' })
+      api.getAdminLabSampleChangeRequests.mockResolvedValue([{ ...pendingSummary, status: 'APPROVED' }])
+      await vi.advanceTimersByTimeAsync(15000)
+      await flushPromises()
+      expect(wrapper.get('.dialog-stub').text()).toContain('飞书私聊')
+      expect(wrapper.get('.dialog-stub').text()).toContain('已同意')
+    } finally {
+      wrapper.unmount()
+      hidden.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('loads every permitted account and sends account, status, and date filters', async () => {
     const wrapper = mountPanel()
     await flushPromises()

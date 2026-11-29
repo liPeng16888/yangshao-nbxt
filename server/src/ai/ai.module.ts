@@ -1,3 +1,5 @@
+import { LabSampleChangeRequestsModule } from '../lab-sample-change-requests/lab-sample-change-requests.module'
+import { SampleApprovalService } from './feishu/sample-approval.service'
 import { Module } from '@nestjs/common'
 import { AuthModule } from '../auth/auth.module'
 import { AdminModule } from '../admin/admin.module'
@@ -30,5 +32,5 @@ import { AutomationRuntime } from './automation/automation.runtime'
 import { AutomationReportService } from './automation/automation-report.service'
 import { AutomationFeishuService } from './automation/automation-feishu.service'
 
-@Module({ imports: [AuthModule, AdminModule, LabSheetsModule, TenantRealtimeModule, EmployeeAttendanceModule, MedicineInventoryModule, FinanceModule, SharedPrepaidModule, CalculationDraftModule, FrontendPreferencesModule, BlacklistModule, CustomerOverviewModule], controllers: [AiController, AdminAiController, AdminFeishuController, FeishuController, AutomationController], providers: [FeishuService, FeishuTransportFactory, FeishuRuntime, AiService, AiConfigService, AiAccessService, AiBusinessService, AiDataService, AiReadService, AiOperationService, AutomationService, AutomationRuntime, AutomationReportService, AutomationFeishuService] })
+@Module({ imports: [LabSampleChangeRequestsModule, AuthModule, AdminModule, LabSheetsModule, TenantRealtimeModule, EmployeeAttendanceModule, MedicineInventoryModule, FinanceModule, SharedPrepaidModule, CalculationDraftModule, FrontendPreferencesModule, BlacklistModule, CustomerOverviewModule], controllers: [AiController, AdminAiController, AdminFeishuController, FeishuController, AutomationController], providers: [SampleApprovalService, FeishuService, FeishuTransportFactory, FeishuRuntime, AiService, AiConfigService, AiAccessService, AiBusinessService, AiDataService, AiReadService, AiOperationService, AutomationService, AutomationRuntime, AutomationReportService, AutomationFeishuService] })
 export class AiModule {}

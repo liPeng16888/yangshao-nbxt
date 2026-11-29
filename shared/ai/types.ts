@@ -19,5 +19,5 @@ export interface AiConfig {
 }
 export interface FeishuStatus { state: string; lastError: string; connectedAt: string | null; lastReceivedAt: string | null; lastSentAt: string | null }
 export type FeishuBot = 'frontend' | 'admin'
-export interface FeishuConfig { bot: FeishuBot; appId: string; publicSiteUrl: string; enabled: boolean; hasSecret: boolean; revision: number; status?: FeishuStatus }
+export interface FeishuConfig { bot: FeishuBot; appId: string; publicSiteUrl: string; enabled: boolean; sampleApprovalsEnabled?: boolean; hasSecret: boolean; revision: number; status?: FeishuStatus }
 export interface FeishuBinding { id: string; configId: FeishuBot; userId: string; openId: string; defaultModelId: string; enabled: boolean; revokedAt: string | null; updatedAt: string; user: (AiAccount & { disabled: boolean; deletedAt: string | null }) | null }

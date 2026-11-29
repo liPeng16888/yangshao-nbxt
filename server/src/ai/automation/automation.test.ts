@@ -1,7 +1,7 @@
-import { describe, it, expect } from 'vitest';
-import { definitionSchema, dueTimes, nextTimes, periodRange, matchesFilter, requirements } from './automation.schema';
+import { describe, it, expect, vi } from 'vitest';
+import { calculationRules, definitionSchema, dueTimes, nextTimes, periodRange, matchesFilter, requirements } from './automation.schema';
 import { reportCardText, reviewText } from './automation-card';
-import { AutomationReportService } from './automation-report.service';
+import { AutomationReportService, layoutPreview } from './automation-report.service';
 const definition = () => definitionSchema.parse({ name: '日报', kind: 'report', ownerIds: ['a', 'b'], schedule: { type: 'daily', time: '09:00' }, period: 'yesterday', modelId: 'model', destinationIds: ['self'] });
 describe('automation schedule and constrained definitions', () => {
     it('Beijing midnight, Monday and leap-year reporting periods', () => {
@@ -50,6 +50,104 @@ describe('server-only complete aggregations', () => {
         const report = await mock({ unsettled: [r('a', '2026-09-12'), r('a', '2026-09-13'), r('b', '2026-09-12'), r('a', '2026-08-01', '已结款'), r('a', '2026-08-01', '月结款'), r('a', '2026-09-12', '未结款', '张、李')] }).generate({} as never, d, new Date('2026-10-12T01:00:00Z'), 'r', { a: '甲', b: '乙' });
         expect(report.sections[0].rows).toHaveLength(3);
         expect(report.sections[0].totals).toEqual({ 客户分组数: 3, 样品数: 3, 金额: '180.00' });
+    });
+    it('computes overall sample amounts, average prices and payment status totals from detected rows', async () => {
+        const d = definitionSchema.parse({
+            ...definition(), kind: 'sample_payment',
+            layout: { title: '检测样品费用日报', summaryPosition: 'hidden', sections: [
+                { section: 1, title: '检测汇总', presentation: 'table', totalsPosition: 'first' },
+                { section: 2, title: '费用分类', presentation: 'list' }
+            ] }
+        });
+        expect(requirements(d)[0].fields).toContain('inputs.paymentStatus');
+        const sample = (owner: string, ironRaw: number | null, price: number | null, paymentStatus?: string) =>
+            ({ owner, row: { inputs: { ironRaw, price, paymentStatus } } });
+        const report = await mock({ samples: [
+            sample('a', 1, 60, '已结款'), sample('a', 1, 0, '未结款'), sample('a', 1, null, '未结款'),
+            sample('b', 1, 70, '预存款'), sample('b', 1, null), sample('b', null, 9000, '月结款')
+        ] }).generate({} as never, d, new Date('2026-10-12T00:00:00Z'), 'r', { a: '甲', b: '乙' });
+        expect(report.sections[0].rows).toEqual([
+            ['合计', 5, '130.00', '43.33', 2], ['甲', 3, '60.00', '30.00', 1], ['乙', 2, '70.00', '70.00', 1]
+        ]);
+        expect(report.sections[1].rows).toEqual([
+            ['已结款', 1, '60.00', 0], ['未结款', 2, '0.00', 1], ['月结款', 0, '0.00', 0],
+            ['预存款', 1, '70.00', 0], ['未选择', 1, '0.00', 1]
+        ]);
+        expect(report.sections[1].presentation).toBe('list');
+        expect(layoutPreview(d)?.sections.map(section => section.columns)).toEqual(report.sections.map(section => section.columns));
+    });
+    it('uses the reviewed list layout and column order for both preview and computed data', async () => {
+        const d = definitionSchema.parse({
+            ...definition(),
+            layout: {
+                title: '每日检测结果', summaryPosition: 'first',
+                sections: [{ section: 1, title: '各账号结果', presentation: 'list', totalsPosition: 'first', columnOrder: [1, 3, 2, 4, 5, 6] }]
+            }
+        });
+        const preview = layoutPreview(d)!;
+        const report = await mock({ samples: [{ owner: 'a', row: { inputs: { ironRaw: 1, price: 60 } } }] })
+            .generate({} as never, d, new Date('2026-10-12T01:00:00Z'), 'r', { a: '甲', b: '乙' });
+        expect(report).toMatchObject({ title: preview.title, summaryPosition: preview.summaryPosition });
+        expect(report.sections[0]).toMatchObject({
+            title: preview.sections[0].title, columns: preview.sections[0].columns, presentation: 'list',
+            rows: [['合计', '60.00', 1, 0, 0, '0.00'], ['甲', '60.00', 1, 0, 0, '0.00'], ['乙', '0.00', 0, 0, 0, '0.00']]
+        });
+        expect(preview.sections[0].rows[0][0]).toBe('合计');
+        const card = reportCardText({ ...report, summary: '摘要在前' });
+        expect(card.indexOf('摘要在前')).toBeLessThan(card.indexOf('各账号结果'));
+        const invalid = { ...d.layout!.sections[0], columnOrder: [1, 1, 2, 4, 5, 6] };
+        expect(definitionSchema.safeParse({ ...d, layout: { ...d.layout, sections: [invalid] } }).success).toBe(false);
+        expect(definitionSchema.safeParse({ ...d, layout: { ...d.layout, sections: [invalid, invalid] } }).success).toBe(false);
+    });
+    it('composes detected-sample filters, groups, sum, average, share and ranking before slicing', async () => {
+        const d = definitionSchema.parse({
+            ...definition(), kind: 'custom', steps: [{
+                resource: 'samples', fields: ['inputs.paymentStatus'], groupBy: ['inputs.paymentStatus'],
+                samplePopulation: 'detected', accountGrouping: 'combined',
+                filters: [{ field: 'inputs.paymentStatus', op: 'ne', value: '月结款' }],
+                metrics: [
+                    { id: 'count', label: '样品数', type: 'count' },
+                    { id: 'total', label: '总金额', type: 'sum', field: 'inputs.price' },
+                    { id: 'avg', label: '平均单价', type: 'average', field: 'inputs.price' },
+                    { id: 'share', label: '金额占比', type: 'share', of: 'total' }
+                ],
+                orderBy: [{ metric: 'total', direction: 'desc' }], limit: 1
+            }]
+        });
+        const sample = (owner: string, status: string, price: number | null, ironRaw: number | null = 1) =>
+            ({ owner, row: { inputs: { paymentStatus: status, price, ironRaw } } });
+        const report = await mock({ samples: [
+            sample('a', '已结款', 60), sample('b', '已结款', 40), sample('a', '已结款', null),
+            sample('a', '未结款', 20), sample('b', '未结款', 0), sample('a', '月结款', 800), sample('a', '未结款', 1000, null)
+        ] }).generate({} as never, d, new Date('2026-10-12T01:00:00Z'), 'r', {});
+        expect(requirements(d)[0].fields).toEqual(expect.arrayContaining(['inputs.ironRaw', 'inputs.paymentStatus', 'inputs.price']));
+        expect(report.sections[0]).toMatchObject({
+            columns: ['费用状态', '样品数', '总金额', '平均单价', '金额占比'],
+            rows: [['已结款', 3, '100.00', '50.00', '83.33%']],
+            totals: { 样品数: 5, 总金额: '120.00', 平均单价: '30.00', 金额占比: '100.00%' }
+        });
+        const step = d.steps[0];
+        expect(definitionSchema.safeParse({ ...d, steps: [{ ...step, orderBy: [{ metric: 'unknown', direction: 'asc' }] }] }).success).toBe(false);
+        expect(definitionSchema.safeParse({ ...d, steps: [{ ...step, metrics: [{ id: 'share', label: '金额占比', type: 'share', of: 'unknown' }] }] }).success).toBe(false);
+    });
+    it('runs expense sections against one snapshot and leaves a zero-denominator share undefined', async () => {
+        const step = {
+            resource: 'expenses', fields: ['amount'], accountGrouping: 'combined', filters: [{ field: 'amount', op: 'gte', value: 0 }],
+            metrics: [
+                { id: 'total', label: '支出额', type: 'sum', field: 'amount' },
+                { id: 'percentage', label: '金额比例', type: 'share', of: 'total' }
+            ]
+        };
+        const d = definitionSchema.parse({ ...definition(), kind: 'custom', steps: [step, { ...step, groupBy: ['paymentMethod'] }] });
+        const aggregate = vi.fn(async (_context, _resource, _period, _fields, consume) => {
+            consume({ amount: 0, paymentMethod: '现金' }, 'a');
+            return { notes: [] };
+        });
+        const report = await new AutomationReportService({ aggregate } as never).generate({} as never, d, new Date(), 'r', {});
+        expect(aggregate).toHaveBeenCalledTimes(1);
+        expect(aggregate.mock.calls[0][3]).toEqual(expect.arrayContaining(['amount', 'paymentDate', 'paymentMethod']));
+        expect(report.sections[1].rows).toEqual([['现金', '0.00', '—']]);
+        expect(calculationRules(d)[1].lines.join(' ')).toContain('分母为零时');
     });
     it('fails closed on incomplete scanning, never returns a partial report', async () => {
         const s = new AutomationReportService({ aggregate: async (_c: unknown, _r: unknown, _o: unknown, _f: unknown, consume: Function) => { consume({ inputs: { ironRaw: 1, price: 50 } }, 'a'); throw new Error('查询上限'); } } as never);

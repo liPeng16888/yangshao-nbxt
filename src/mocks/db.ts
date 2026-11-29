@@ -3,6 +3,7 @@ import type { AuthResponse, AuthUser, LoginPayload, RegisterPayload, UpdatePassw
 import type { BlacklistCheckResult, BlacklistPayload, BlacklistRecord } from '@/types/blacklist'
 import type { Customer, CustomerPayload } from '@/types/customer'
 import type { FinanceEntry, FinancePayload } from '@/types/finance'
+import type { CustomerSampleStats, CustomerSampleStatsReport } from '@/types/financeBills'
 import type {
   CreateMedicineInboundPayload,
   CreateMedicineOutboundPayload,
@@ -42,12 +43,13 @@ import { defaultLabParameters, DEFAULT_SAMPLE_BLOCK_COUNT } from '@/constants/la
 import { LAB_SAMPLE_CHANGE_RAW_FIELDS, labSampleChangeFieldLabels } from '@/constants/labSampleChangeRequest'
 import { financeCategoryRules } from '@/constants/reportCategories'
 import { calculateSampleResults } from '@/utils/formulaEngine'
-import { summarizeIncomeRows, summarizeIncomeSheet } from '@/utils/financeBills'
+import { emptyCustomerSampleStats, incomePaymentStatuses, summarizeIncomeRows, summarizeIncomeSheet } from '@/utils/financeBills'
 import { businessDateInBeijing, getReportRange, todayInBeijing } from '@/utils/date'
 import { medicineUnitOptions, validateMedicineQuantity } from '@/utils/medicineInventory'
 import { hasLabDetectionInput } from '@/utils/sampleReport'
 import { hasRetestInput } from '@/utils/sampleRetest'
 import type { SampleCustomerRole } from '@/utils/sampleCustomers'
+import { getPayerCustomerName } from '@/utils/sampleCustomers'
 import { prepaidNormalizePhone } from '@/utils/sharedPrepaidPresentation'
 import { mockLookupLabPrepaidMember } from './sharedPrepaid'
 import { getMockSharedPrepaidOwnerId, listMockSharedPrepaidIncomeRecharges } from './sharedPrepaidLedger'
@@ -929,6 +931,32 @@ function requireStoredMockRetestParameters(parameters: unknown, read = false): L
 
 export async function mockLabHistory() {
   return delay(Array.from(labSheets.values()).map((sheet) => ({ id: sheet.id, date: sheet.date, readonly: sheet.readonly })))
+}
+
+export async function mockCustomerSampleStats(startDate: string, endDate: string): Promise<CustomerSampleStatsReport> {
+  const owner = currentDataOwnerId()
+  const customerOptions = new Set(customers.filter((customer) => customer.frontendUserId === owner)
+    .map((customer) => customer.name.trim()).filter(Boolean))
+  const rows = new Map<string, CustomerSampleStats>()
+  for (const sheet of labSheets.values()) {
+    if (mockLabSheetOwnerById.get(sheet.id) !== owner || sheet.date < startDate || sheet.date > endDate) continue
+    for (const { inputs } of sheet.sampleBlocks) {
+      const customer = getPayerCustomerName(inputs).trim()
+      if (!customer || customer === '无信息') continue
+      customerOptions.add(customer)
+      if (!hasLabDetectionInput(inputs)) continue
+      const row = rows.get(customer) ?? emptyCustomerSampleStats(customer)
+      const status = incomePaymentStatuses.find((value) => value === inputs.paymentStatus) ?? '未选择'
+      row.total += 1
+      row.counts[status] += 1
+      rows.set(customer, row)
+    }
+  }
+  const sortNames = (left: string, right: string) => left.localeCompare(right, 'zh-CN')
+  return {
+    customerOptions: [...customerOptions].sort(sortNames),
+    rows: [...rows.values()].sort((left, right) => sortNames(left.customer, right.customer))
+  }
 }
 
 export async function mockSearchLabCustomerHistory(role: SampleCustomerRole, keyword: string, canViewHistory: boolean) {

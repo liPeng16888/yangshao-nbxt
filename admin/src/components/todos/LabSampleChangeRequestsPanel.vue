@@ -80,6 +80,7 @@
           <el-descriptions-item label="申请时间">{{ detail.createdAt }}</el-descriptions-item>
           <el-descriptions-item label="申请人">{{ identityLabel(detail.requestedBy) }}</el-descriptions-item>
           <el-descriptions-item label="审批人">{{ identityLabel(detail.reviewedBy) }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.reviewChannel" label="审批渠道">{{ detail.reviewChannel === 'FEISHU' ? '飞书私聊' : '网页后台' }}</el-descriptions-item>
           <el-descriptions-item v-if="detail.withdrawnAt" label="撤回时间">{{ detail.withdrawnAt }}</el-descriptions-item>
           <el-descriptions-item label="审批备注">{{ detail.review?.remark || '无信息' }}</el-descriptions-item>
           <el-descriptions-item label="审批时间">{{ detail.review?.reviewedAt || '无信息' }}</el-descriptions-item>
@@ -121,7 +122,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   approveAdminLabSampleChangeRequest,
@@ -138,6 +139,7 @@ import type {
   FrontendOption
 } from '../../types'
 
+const props = defineProps<{ requestId?: string }>()
 const frontendOptions = ref<FrontendOption[]>([])
 const selectedFrontendIds = ref<string[]>([])
 const status = ref<AdminLabSampleChangeRequestStatus | ''>('')
@@ -205,7 +207,39 @@ const mayResetMonthlySettlement = computed(() => {
   return oldStatus === '月结款' || nextStatus === '月结款'
 })
 
-onMounted(() => { void initialize() })
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+let refreshing = false
+onMounted(() => {
+  void initialize()
+  if (props.requestId) void openDetail({ id: props.requestId })
+  refreshTimer = setInterval(() => void refreshPending(), 15000)
+})
+onUnmounted(() => clearInterval(refreshTimer))
+watch(() => props.requestId, id => { if (id) void openDetail({ id }) })
+
+async function refreshPending() {
+  if (document.hidden || refreshing || loading.value || actionRequestId.value || loadError.value) return
+  const pendingDetailId = detailVisible.value && detail.value?.status === 'PENDING' ? detail.value.id : ''
+  if (!pendingDetailId && !rows.value.some(row => row.status === 'PENDING') && status.value !== 'PENDING') return
+  refreshing = true
+  const generation = loadGeneration
+  const detailVersion = detailGeneration
+  const query = currentQuery()
+  try {
+    const [updated, updatedDetail] = await Promise.all([
+      getAdminLabSampleChangeRequests(query),
+      pendingDetailId ? getAdminLabSampleChangeRequest(pendingDetailId) : null
+    ])
+    if (generation === loadGeneration && !actionRequestId.value && JSON.stringify(query) === JSON.stringify(currentQuery()))
+      rows.value = updated
+    if (updatedDetail && detailVersion === detailGeneration && detailVisible.value && !actionRequestId.value)
+      detail.value = updatedDetail
+  } catch {
+    // The regular query action still shows detailed errors.
+  } finally {
+    refreshing = false
+  }
+}
 
 async function initialize() {
   try {
@@ -266,7 +300,7 @@ function statusType(value: AdminLabSampleChangeRequestStatus) {
   return 'warning'
 }
 
-async function openDetail(row: AdminLabSampleChangeRequestSummary) {
+async function openDetail(row: Pick<AdminLabSampleChangeRequestSummary, 'id'>) {
   detailRequestId.value = row.id
   detailVisible.value = true
   await reloadDetail()

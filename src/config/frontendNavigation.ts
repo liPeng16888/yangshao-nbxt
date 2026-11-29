@@ -17,6 +17,7 @@ export const frontendMenuPermissions = [
   'PREPAID_SETTLEMENTS',
   'FINANCE_EXPENSES',
   'FINANCE_INCOME',
+  'FINANCE_CUSTOMER_SAMPLE_STATS',
   'FINANCE_UNSETTLED',
   'FINANCE_MONTHLY_SETTLEMENT',
   'REPORTS',
@@ -92,6 +93,7 @@ export const frontendNavigation: FrontendNavigationItem[] = [
     children: [
       { path: '/finance/expenses', label: '支出账单', permission: 'FINANCE_EXPENSES' },
       { path: '/finance/income', label: '收入账单', permission: 'FINANCE_INCOME' },
+      { path: '/finance/customer-sample-stats', label: '客户样品统计', permission: 'FINANCE_CUSTOMER_SAMPLE_STATS' },
       { path: '/finance/unsettled', label: '未结款', permission: 'FINANCE_UNSETTLED' },
       { path: '/finance/monthly-settlement', label: '月结款', permission: 'FINANCE_MONTHLY_SETTLEMENT' }
     ]

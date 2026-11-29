@@ -10,6 +10,7 @@ import CoefficientCalculationPage from '@/views/dashboard/CoefficientCalculation
 import StandardSampleCalculationPage from '@/views/dashboard/StandardSampleCalculationPage.vue'
 import FinancePage from '@/views/dashboard/FinancePage.vue'
 import FinanceIncomePage from '@/views/dashboard/FinanceIncomePage.vue'
+import FinanceCustomerSampleStatsPage from '@/views/dashboard/FinanceCustomerSampleStatsPage.vue'
 import FinanceMonthlySettlementPage from '@/views/dashboard/FinanceMonthlySettlementPage.vue'
 import FinanceUnsettledPage from '@/views/dashboard/FinanceUnsettledPage.vue'
 import PrepaidRechargePage from '@/views/dashboard/PrepaidRechargePage.vue'
@@ -91,6 +92,12 @@ const router = createRouter({
         { path: 'finance', redirect: () => firstAllowedPath(useAuthStore().user, '/finance') },
         { path: 'finance/expenses', name: 'financeExpenses', component: FinancePage, meta: { title: '支出账单', requiresAuth: true, frontendPermission: 'FINANCE_EXPENSES' } },
         { path: 'finance/income', name: 'financeIncome', component: FinanceIncomePage, meta: { title: '收入账单', requiresAuth: true, frontendPermission: 'FINANCE_INCOME' } },
+        {
+          path: 'finance/customer-sample-stats',
+          name: 'financeCustomerSampleStats',
+          component: FinanceCustomerSampleStatsPage,
+          meta: { title: '客户样品统计', requiresAuth: true, frontendPermission: 'FINANCE_CUSTOMER_SAMPLE_STATS' }
+        },
         { path: 'finance/unsettled', name: 'financeUnsettled', component: FinanceUnsettledPage, meta: { title: '未结款', requiresAuth: true, frontendPermission: 'FINANCE_UNSETTLED' } },
         {
           path: 'finance/monthly-settlement',

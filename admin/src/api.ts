@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type { AxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
+import { rememberFeishuReturn } from '../../shared/ai/feishuReturn'
 import type {
   AdminAttendanceAuditRow,
   AdminAttendanceAuditQuery,
@@ -87,6 +88,8 @@ realRequest.interceptors.response.use(
     if (error?.response?.status === 401 && !preserveSession) {
       localStorage.removeItem(ADMIN_TOKEN_KEY)
       localStorage.removeItem(ADMIN_USER_KEY)
+      const todoPath = `${import.meta.env.BASE_URL}todos`
+      if (window.location.pathname === todoPath) rememberFeishuReturn('admin', '/todos' + window.location.search)
       window.location.href = `${import.meta.env.BASE_URL}login`
     } else {
       ElMessage.error(message)

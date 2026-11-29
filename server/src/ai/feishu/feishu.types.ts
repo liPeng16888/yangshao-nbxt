@@ -8,7 +8,7 @@ export function feishuBot(value: unknown): FeishuBot {
   return value
 }
 export type Peer = { configId: FeishuBot; appId: string; tenantKey: string; openId: string; chatId: string }
-export type FeishuInput = { kind: 'message' | 'card'; text?: string; messageId?: string; imageKey?: string; actionToken?: string }
+export type FeishuInput = { kind: 'message' | 'card'; text?: string; messageId?: string; imageKey?: string; actionToken?: string; cardMessageId?: string; reviewRemark?: string }
 export type Scope = { configId: FeishuBot; sessionId: string; revision: number; bindingId: string; bindingRevision: number; configRevision: number; hash: string }
 export type Outbound = { type: 'text' | 'card'; content: string | Prisma.InputJsonObject; scope?: Scope }
 export const opaque = () => randomBytes(24).toString('base64url')
@@ -37,3 +37,5 @@ export function card(title: string, content: string, buttons: { label: string; t
     ...buttons.map(b => ({ tag: 'column_set', columns: [{ tag: 'column', width: 'weighted', weight: 1, elements: [{ tag: 'button', text: { tag: 'plain_text', content: b.label }, type: 'default', behaviors: [{ type: 'callback', value: { token: b.token } }] }] }] }))
   ] } } }
 }
+
+export const sampleApprovalToken = /^sample:([a-f0-9-]{36}):(approve|reject):([A-Za-z0-9_-]{43})$/

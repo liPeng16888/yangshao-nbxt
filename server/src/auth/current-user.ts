@@ -16,7 +16,7 @@ export interface CurrentUser {
 }
 
 export async function resolveCurrentUserIdentity(
-  prisma: PrismaService,
+  prisma: Pick<PrismaService, 'user'>,
   userId: string,
   tokenPermissionVersion: number
 ): Promise<CurrentUser> {

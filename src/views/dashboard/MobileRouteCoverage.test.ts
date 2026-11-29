@@ -11,6 +11,7 @@ import BlacklistPage from './BlacklistPage.vue'
 import CoefficientCalculationPage from './CoefficientCalculationPage.vue'
 import CustomerOverviewPage from './CustomerOverviewPage.vue'
 import FinanceIncomePage from './FinanceIncomePage.vue'
+import FinanceCustomerSampleStatsPage from './FinanceCustomerSampleStatsPage.vue'
 import FinanceMonthlySettlementPage from './FinanceMonthlySettlementPage.vue'
 import FinancePage from './FinancePage.vue'
 import FinanceUnsettledPage from './FinanceUnsettledPage.vue'
@@ -90,6 +91,7 @@ const routeContracts: OwningRouteContract[] = [
   { path: '/employee-attendance/payroll', name: 'employeeAttendancePayroll', component: EmployeePayrollPage, feature: 'EMPLOYEE_ATTENDANCE', owningTest: 'EmployeeAttendancePages.test.ts', mobileRoot: '[data-testid="mobile-payroll-card"]', desktopRoot: '.el-table' },
   { path: '/finance/expenses', name: 'financeExpenses', component: FinancePage, feature: 'FINANCE', owningTest: 'FinancePage.mobile.test.ts', mobileRoot: '[data-testid="mobile-finance-entry-form"]', desktopRoot: '.expense-entry-table' },
   { path: '/finance/income', name: 'financeIncome', component: FinanceIncomePage, feature: 'FINANCE', owningTest: 'FinanceIncomePage.mobile.test.ts', mobileRoot: '[data-testid="mobile-income-summary"]', desktopRoot: '.el-table' },
+  { path: '/finance/customer-sample-stats', name: 'financeCustomerSampleStats', component: FinanceCustomerSampleStatsPage, feature: 'FINANCE', owningTest: 'FinanceCustomerSampleStatsPage.test.ts', mobileRoot: '.stats-customer-cards', desktopRoot: '.stats-table' },
   { path: '/finance/unsettled', name: 'financeUnsettled', component: FinanceUnsettledPage, feature: 'FINANCE', owningTest: 'FinanceUnsettledPage.test.ts', mobileRoot: '[data-testid="mobile-unsettled-card"]', desktopRoot: '.table-stub' },
   { path: '/finance/monthly-settlement', name: 'financeMonthlySettlement', component: FinanceMonthlySettlementPage, feature: 'FINANCE', owningTest: 'FinanceMonthlySettlementPage.mobile.test.ts', mobileRoot: '[data-testid="mobile-monthly-summary-card"]', desktopRoot: '.el-table' },
   { path: '/prepaid/recharges', name: 'prepaidRecharges', component: PrepaidRechargePage, feature: null, owningTest: 'PrepaidPages.test.ts', mobileRoot: '[data-testid="mobile-recharge-card"]', desktopRoot: '.el-table' },
@@ -145,12 +147,12 @@ describe('mobile customer route coverage', () => {
     })
   })
 
-  it('derives all 25 customer pages from the real router', () => {
+  it('derives all customer pages from the real router', () => {
     const realPaths = new Set(customerRouteRecords().map((route) => route.path))
     const contractedPaths = new Set(routeContracts.map((contract) => contract.path))
 
-    expect(realPaths.size).toBe(25)
-    expect(contractedPaths.size).toBe(25)
+    expect(realPaths.size).toBe(26)
+    expect(contractedPaths.size).toBe(26)
     expect(realPaths).toEqual(contractedPaths)
   })
 

@@ -35,11 +35,12 @@ describe('frontend navigation permissions', () => {
     expect(frontendNavigation.find((item) => item.key === 'FINANCE')?.children?.map((child) => child.permission)).toEqual([
       'FINANCE_EXPENSES',
       'FINANCE_INCOME',
+      'FINANCE_CUSTOMER_SAMPLE_STATS',
       'FINANCE_UNSETTLED',
       'FINANCE_MONTHLY_SETTLEMENT'
     ])
-    expect(allFrontendNavigationPermissions).toHaveLength(25)
-    expect(new Set(allFrontendNavigationPermissions).size).toBe(25)
+    expect(allFrontendNavigationPermissions).toHaveLength(26)
+    expect(new Set(allFrontendNavigationPermissions).size).toBe(26)
     expect(allFrontendNavigationPermissions).not.toContain('ATTENDANCE_OVERVIEW')
     expect(frontendNavigation.every((item) => item.permission || item.children?.length)).toBe(true)
   })
@@ -63,6 +64,8 @@ describe('frontend navigation permissions', () => {
     expect(permissionForPath('/medicine-inventory/inbound')).toBe('MEDICINE_INBOUND')
     expect(permissionForPath('/prepaid/settlements')).toBe('PREPAID_SETTLEMENTS')
     expect(canAccessPath(incomeOnly, '/finance/income')).toBe(true)
+    expect(canAccessPath(incomeOnly, '/finance/customer-sample-stats')).toBe(false)
+    expect(canAccessPath({ ...incomeOnly, permissions: ['FINANCE_CUSTOMER_SAMPLE_STATS'] }, '/finance/customer-sample-stats')).toBe(true)
     expect(canAccessPath(incomeOnly, '/finance/expenses')).toBe(false)
   })
 

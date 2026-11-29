@@ -65,12 +65,6 @@ export class AutomationController {
     list(
     @CurrentUserInfo()
     u: CurrentUser) { return this.service.list(u); }
-    @Post('drafts')
-    prepare(
-    @CurrentUserInfo()
-    u: CurrentUser,
-    @Body()
-    b: unknown) { return validated(() => this.service.prepare(u, b)); }
     @Get('drafts/:id')
     draft(
     @CurrentUserInfo()
@@ -83,6 +77,10 @@ export class AutomationController {
     u: CurrentUser,
     @Param('id')
     id: string) { return validated(() => this.service.confirm(u, id)); }
+    @Post('drafts/:id/preview')
+    previewDraft(@CurrentUserInfo() u: CurrentUser, @Param('id') id: string) {
+        return validated(() => this.service.previewDraft(u, id));
+    }
     @Post('preview')
     preview(
     @CurrentUserInfo()

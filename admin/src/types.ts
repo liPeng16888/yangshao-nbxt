@@ -32,6 +32,7 @@ export interface AdminLabSampleChangeRequestSummary {
   frontendUserId: string
   requestedBy: AdminLabSampleChangeRequestIdentity
   reviewedBy: AdminLabSampleChangeRequestIdentity | null
+  reviewChannel?: 'WEB' | 'FEISHU' | null
   blockId: string
   date: string
   blockIndex: number
@@ -223,6 +224,7 @@ export type FrontendMenuPermission =
   | 'PREPAID_SETTLEMENTS'
   | 'FINANCE_EXPENSES'
   | 'FINANCE_INCOME'
+  | 'FINANCE_CUSTOMER_SAMPLE_STATS'
   | 'FINANCE_UNSETTLED'
   | 'FINANCE_MONTHLY_SETTLEMENT'
   | 'REPORTS'

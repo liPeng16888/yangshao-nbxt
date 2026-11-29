@@ -1,7 +1,9 @@
 import dayjs from 'dayjs'
 import request, { useMocks } from '@/utils/request'
 import { getLabSheetByDate, getLabSheetHistory, saveSampleBlock } from './labSheet'
+import { mockCustomerSampleStats } from '@/mocks/db'
 import type {
+  CustomerSampleStatsReport,
   IncomeBillReport,
   MonthlySettlementReport,
   MonthlySettlementSummaryRow,
@@ -22,6 +24,11 @@ const MONTHLY_SETTLEMENT_STORAGE_KEY = 'ys_monthly_settlement_records'
 
 export interface FinanceLoadOptions {
   signal?: AbortSignal
+}
+
+export async function getCustomerSampleStats(startDate: string, endDate: string, signal?: AbortSignal): Promise<CustomerSampleStatsReport> {
+  if (useMocks) return mockCustomerSampleStats(startDate, endDate)
+  return request.get('/finance/customer-sample-stats', { params: { startDate, endDate }, signal })
 }
 
 export async function getIncomeBillReport(month: string, options: FinanceLoadOptions = {}): Promise<IncomeBillReport> {

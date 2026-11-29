@@ -40,6 +40,7 @@ type RequestRow = {
   reviewRemark: string | null
   reviewedById: string | null
   reviewedAt: Date | null
+  reviewChannel?: string | null
   withdrawnAt: Date | null
   settlementEffects: unknown
   createdAt: Date
@@ -51,6 +52,7 @@ type AdminRequestRow = RequestRow & {
   reviewedBy: RequestIdentity | null
 }
 
+type FeishuReview = { assertCurrent: (tx: Prisma.TransactionClient) => Promise<void> }
 type ReviewDto<T> = Partial<T> & { reviewRemark?: string; remark?: string }
 
 type MonthlySettlementRow = {
@@ -74,7 +76,7 @@ type SettlementEffect = {
   newStatus: MonthlySettlementStatus
 }
 
-const FIELD_LABELS: Record<string, string> = {
+export const FIELD_LABELS: Record<string, string> = {
   prepaidMember: '预存款会员',
   sampleNumber: '样品编号', payerCustomer: '付款客户', price: '价格', paymentStatus: '付款状态', elementNote: '元素备注',
   ironRaw: '铁', siliconRaw: '硅', siliconAdjust: '硅调整', aluminumRaw: '铝', aluminumAdjust: '铝调整',
@@ -158,7 +160,17 @@ export class LabSampleChangeRequestsService {
     }
 
     try {
-      return this.toSummary(await this.prisma.labSampleChangeRequest.create({ data }) as unknown as RequestRow)
+      const request = await this.prisma.$transaction(async tx => {
+        const row = await tx.labSampleChangeRequest.create({ data })
+        const bot = await tx.aiFeishuConfig.findUnique({
+          where: { id: 'admin' }, select: { appId: true, enabled: true, sampleApprovalsEnabled: true }
+        })
+        if (bot?.enabled && bot.sampleApprovalsEnabled) {
+          await tx.labSampleFeishuNotice.create({ data: { requestId: row.id, appId: bot.appId } })
+        }
+        return row
+      })
+      return this.toSummary(request as unknown as RequestRow)
     } catch (error) {
       if (!this.isPendingIndexConflict(error)) throw error
       const pending = await this.prisma.labSampleChangeRequest.findFirst({
@@ -196,11 +208,14 @@ export class LabSampleChangeRequestsService {
     })
     if (!request) throw new NotFoundException('未找到待撤回的修改申请')
     const withdrawnAt = new Date()
-    const result = await this.prisma.labSampleChangeRequest.updateMany({
-      where: { id: request.id, frontendUserId: user.id, status: LabSampleChangeRequestStatus.PENDING },
-      data: { status: LabSampleChangeRequestStatus.WITHDRAWN, withdrawnAt, updatedAt: withdrawnAt }
+    await this.prisma.$transaction(async tx => {
+      const result = await tx.labSampleChangeRequest.updateMany({
+        where: { id: request.id, frontendUserId: user.id, status: LabSampleChangeRequestStatus.PENDING },
+        data: { status: LabSampleChangeRequestStatus.WITHDRAWN, withdrawnAt, updatedAt: withdrawnAt }
+      })
+      if (!result.count) throw new ConflictException('修改申请状态已变更，请刷新后重试')
+      await this.queueFeishuStatus(tx, request.id)
     })
-    if (!result.count) throw new ConflictException('修改申请状态已变更，请刷新后重试')
     return this.toSummary({
       ...request,
       status: LabSampleChangeRequestStatus.WITHDRAWN,
@@ -239,10 +254,12 @@ export class LabSampleChangeRequestsService {
   async approveForAdmin(
     admin: CurrentUser,
     id: string,
-    dto: ReviewDto<ApproveLabSampleChangeRequestDto>
+    dto: ReviewDto<ApproveLabSampleChangeRequestDto>,
+    feishu?: FeishuReview
   ) {
     const reviewRemark = this.optionalReviewRemark(dto)
     const { detail, prepaidMutation } = await this.prisma.$transaction(async (tx) => {
+      await feishu?.assertCurrent(tx)
       const request = await this.lockAndLoadRequest(tx, id)
       await this.lockAndAssertReviewAccess(tx, admin, request.frontendUserId)
       this.assertPending(request)
@@ -320,11 +337,13 @@ export class LabSampleChangeRequestsService {
       const approved = await this.updatePendingRequest(tx, request.id, {
         status: LabSampleChangeRequestStatus.APPROVED,
         reviewedById: admin.id,
+        reviewChannel: feishu ? 'FEISHU' : 'WEB',
         reviewedAt,
         reviewRemark,
         settlementEffects: settlementEffects as Prisma.InputJsonValue,
         previewResults: results as Prisma.InputJsonValue
       })
+      await this.queueFeishuStatus(tx, request.id)
       await tx.reminder.create({
         data: {
           frontendUserId: request.frontendUserId,
@@ -353,10 +372,12 @@ export class LabSampleChangeRequestsService {
   async rejectForAdmin(
     admin: CurrentUser,
     id: string,
-    dto: ReviewDto<RejectLabSampleChangeRequestDto>
+    dto: ReviewDto<RejectLabSampleChangeRequestDto>,
+    feishu?: FeishuReview
   ) {
     const reviewRemark = this.requiredReviewRemark(dto)
     return this.prisma.$transaction(async (tx) => {
+      await feishu?.assertCurrent(tx)
       const request = await this.lockAndLoadRequest(tx, id)
       await this.lockAndAssertReviewAccess(tx, admin, request.frontendUserId)
       this.assertPending(request)
@@ -364,9 +385,11 @@ export class LabSampleChangeRequestsService {
       const rejected = await this.updatePendingRequest(tx, request.id, {
         status: LabSampleChangeRequestStatus.REJECTED,
         reviewedById: admin.id,
+        reviewChannel: feishu ? 'FEISHU' : 'WEB',
         reviewedAt: new Date(),
         reviewRemark
       })
+      await this.queueFeishuStatus(tx, request.id)
       await tx.reminder.create({
         data: {
           frontendUserId: request.frontendUserId,
@@ -379,6 +402,12 @@ export class LabSampleChangeRequestsService {
         }
       })
       return this.toDetail(rejected)
+    })
+  }
+
+  private async queueFeishuStatus(tx: Prisma.TransactionClient, requestId: string) {
+    await tx.labSampleFeishuNotice.updateMany({
+      where: { requestId }, data: { revision: { increment: 1 }, attempts: 0, nextAttemptAt: new Date() }
     })
   }
 
@@ -425,7 +454,8 @@ export class LabSampleChangeRequestsService {
       ...this.toSummary(row),
       frontendUserId: row.frontendUserId,
       requestedBy: row.requestedBy,
-      reviewedBy: row.reviewedBy
+      reviewedBy: row.reviewedBy,
+      reviewChannel: row.reviewChannel ?? null
     }
   }
 

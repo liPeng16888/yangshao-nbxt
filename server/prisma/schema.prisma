@@ -106,6 +106,7 @@ model AiFeishuConfig {
   appSecretCipher String   @default("")
   publicSiteUrl   String   @default("")
   enabled         Boolean  @default(false)
+  sampleApprovalsEnabled Boolean @default(false)
   revision        Int      @default(1)
   workerId        String?
   workerUntil     DateTime?
@@ -340,6 +341,7 @@ enum FrontendMenuPermission {
   ATTENDANCE_PAYROLL
   FINANCE_EXPENSES
   FINANCE_INCOME
+  FINANCE_CUSTOMER_SAMPLE_STATS
   FINANCE_UNSETTLED
   FINANCE_MONTHLY_SETTLEMENT
   PREPAID_RECHARGE
@@ -875,6 +877,7 @@ model LabSampleChangeRequest {
   reviewRemark       String?
   reviewedById       String?
   reviewedAt         DateTime?
+  reviewChannel      String?
   withdrawnAt        DateTime?
   settlementEffects  Json?
   createdAt          DateTime                     @default(now())
@@ -886,6 +889,7 @@ model LabSampleChangeRequest {
   sheet        LabSheet     @relation(fields: [sheetId], references: [id], onDelete: Restrict)
   block        SampleBlock  @relation(fields: [blockId], references: [id], onDelete: Restrict)
   changeLogs   CellChangeLog[]
+  feishuNotice LabSampleFeishuNotice?
 
   @@index([frontendUserId, status, createdAt])
   @@index([status, createdAt])
@@ -1682,4 +1686,29 @@ model EmployeeAuditLog {
   @@index([frontendUserId, createdAt])
   @@index([frontendUserId, entityType, entityId])
   @@index([actorUserId, createdAt])
+}
+
+model LabSampleFeishuNotice {
+  requestId     String   @id
+  request       LabSampleChangeRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  appId         String
+  revision      Int      @default(0)
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime? @default(now())
+  deliveries    LabSampleFeishuDelivery[]
+
+  @@index([nextAttemptAt])
+}
+
+model LabSampleFeishuDelivery {
+  id              String @id @default(uuid())
+  requestId       String
+  notice          LabSampleFeishuNotice @relation(fields: [requestId], references: [requestId], onDelete: Cascade)
+  bindingId       String
+  bindingRevision Int
+  messageId       String?
+  finalSynced     Boolean @default(false)
+  sentAt          DateTime?
+
+  @@unique([requestId, bindingId, bindingRevision])
 }

@@ -3,7 +3,7 @@ import * as lark from '@larksuiteoapi/node-sdk'
 import { BadRequestException } from '@nestjs/common'
 import { PrismaService } from '../../prisma/prisma.service'
 import type { FeishuBot, FeishuInput, Outbound, Peer } from './feishu.types'
-import { digest } from './feishu.types'
+import { digest, sampleApprovalToken } from './feishu.types'
 
 export type Ingest = (peer: Peer, key: string, input: FeishuInput) => Promise<void>
 
@@ -61,6 +61,24 @@ export class FeishuTransport {
       'card.action.trigger': async (data: any) => {
         const openId = data.operator?.open_id, chatId = data.context?.open_chat_id, token = data.action?.value?.token
         if (!openId || !chatId || typeof token !== 'string') return { toast: { type: 'error', content: '卡片身份信息不完整' } }
+        if (token.startsWith('sample:')) {
+          const match = sampleApprovalToken.exec(token), messageId = data.context?.open_message_id
+          const delivery = configId === 'admin' && match && typeof messageId === 'string'
+            ? await this.prisma.labSampleFeishuDelivery.findUnique({ where: { id: match[1] } })
+            : null
+          const binding = delivery ? await this.prisma.aiFeishuBinding.findUnique({ where: { id: delivery.bindingId } }) : null
+          if (!binding?.enabled || binding.revokedAt || binding.configId !== configId || binding.appId !== appId ||
+            binding.openId !== openId || binding.chatId !== chatId || binding.revision !== delivery?.bindingRevision ||
+            delivery.messageId !== messageId || (data.operator.tenant_key && data.operator.tenant_key !== binding.tenantKey)) {
+            return { toast: { type: 'error', content: '审批卡片已失效或不属于当前身份' } }
+          }
+          const value: unknown = data.action?.form_value?.reviewRemark
+          const reviewRemark = typeof value === 'string' ? value.trim().slice(0, 501) : undefined
+          const key = `sample:${data.token || digest(JSON.stringify({ messageId, openId, token, reviewRemark }))}`
+          await deliver({ configId, appId, tenantKey: binding.tenantKey, openId, chatId }, key,
+            { kind: 'card', actionToken: token, cardMessageId: messageId, reviewRemark })
+          return { toast: { type: 'info', content: '已接收审批操作，请查看处理结果' } }
+        }
         const a = await this.prisma.aiFeishuAction.findUnique({ where: { tokenHash: digest(token) } })
         const session = a ? await this.prisma.aiFeishuSession.findUnique({ where: { id: a.sessionId } }) : null
         if (!session || session.configId !== configId || session.appId !== appId || session.openId !== openId || session.chatId !== chatId) return { toast: { type: 'error', content: '卡片不属于当前机器人、身份或会话' } }
@@ -86,6 +104,14 @@ export class FeishuTransport {
     const response = await this.client.im.message.create({ params: { receive_id_type: 'chat_id' }, data: { receive_id: chatId, msg_type: output.type === 'card' ? 'interactive' : 'text', content: output.type === 'card' ? JSON.stringify(output.content) : JSON.stringify({ text: output.content }), uuid: digest(idempotencyKey).slice(0, 32) } })
     if (response.code !== 0) throw new Error('FEISHU_SEND_FAILED')
     this.status.lastSentAt = new Date().toISOString(); this.status.lastError = ''
+    return response.data?.message_id
+  }
+  async updateCard(messageId: string, output: Outbound) {
+    if (!this.client) throw new Error('FEISHU_DISCONNECTED')
+    const response = await this.client.im.message.patch({
+      path: { message_id: messageId }, data: { content: JSON.stringify(output.content) }
+    })
+    if (response.code !== 0) throw new Error('FEISHU_CARD_UPDATE_FAILED')
   }
   async image(messageId: string, imageKey: string) {
     if (!this.client) throw new BadRequestException('飞书连接不可用')

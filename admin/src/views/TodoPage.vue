@@ -4,7 +4,7 @@
       <div class="panel__header"><strong>待办事项</strong></div>
       <el-tabs v-model="activeTodoType">
         <el-tab-pane label="样品修改申请" name="sampleChanges">
-          <LabSampleChangeRequestsPanel v-if="activeTodoType === 'sampleChanges'" />
+          <LabSampleChangeRequestsPanel v-if="activeTodoType === 'sampleChanges'" :request-id="requestId" />
         </el-tab-pane>
         <el-tab-pane label="删除申请" name="deletions">
           <FinanceDeletionRequestsPanel v-if="activeTodoType === 'deletions'" />
@@ -15,11 +15,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import FinanceDeletionRequestsPanel from '../components/todos/FinanceDeletionRequestsPanel.vue'
 import LabSampleChangeRequestsPanel from '../components/todos/LabSampleChangeRequestsPanel.vue'
 
+const route = useRoute()
+const requestId = computed(() => {
+  const id = route?.query.requestId
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id) ? id : undefined
+})
 const activeTodoType = ref<'sampleChanges' | 'deletions'>('sampleChanges')
+watch(requestId, id => { if (id) activeTodoType.value = 'sampleChanges' })
 </script>
 
 <style scoped>

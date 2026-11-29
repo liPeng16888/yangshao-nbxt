@@ -7,7 +7,7 @@ import { AdminAccessService } from '../admin/admin-access.service'
 import { RemindersService } from '../reminders/reminders.service'
 import { currentMonthInBeijing, datesBetween, todayInBeijing } from '../common/date'
 import { toMoney } from '../common/money'
-import { calculateResults, defaultLabParameters } from '../common/lab'
+import { calculateResults, defaultLabParameters, hasLabDetectionInput } from '../common/lab'
 import { samplePayerName } from '../common/sample-payer'
 import { requiredBaseUpdatedAt, staleWrite } from '../common/optimistic-concurrency'
 import { TenantRealtimeService } from '../realtime/tenant-realtime.service'
@@ -45,6 +45,7 @@ const monthlyElementAliases: Record<(typeof monthlyElementDefinitions)[number]['
   burnLoss: ['灼减', '烧失', 'LOI']
 }
 type IncomeStatus = (typeof incomeStatuses)[number]
+type CustomerSampleStats = { customer: string; total: number; counts: Record<IncomeStatus, number> }
 type MonthlyElementCount = { key: string; label: string; count: number }
 type FrontendExpensePayload = {
   paymentDate: string
@@ -122,6 +123,49 @@ export class FinanceService {
       orderBy: { paymentDate: 'desc' }
     })
     return Array.from(new Set(rows.map((row) => row.paymentDate.slice(0, 7))))
+  }
+
+  async getFrontendCustomerSampleStats(frontendUserId: string, startDate?: string, endDate?: string) {
+    const validDate = (date: unknown): date is string => (
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && dayjs(date).format('YYYY-MM-DD') === date
+    )
+    if (!validDate(startDate) || !validDate(endDate) || startDate > endDate) {
+      throw new BadRequestException('请选择有效的开始日期和结束日期')
+    }
+
+    const [sheets, customers] = await Promise.all([
+      this.prisma.labSheet.findMany({
+        where: { frontendUserId, date: { gte: startDate, lte: endDate } },
+        select: { sampleBlocks: { select: { inputs: true } } }
+      }),
+      this.prisma.customer.findMany({ where: { frontendUserId }, select: { name: true } })
+    ])
+    const customerOptions = new Set(customers.map(({ name }) => name.trim()).filter(Boolean))
+    const rows = new Map<string, CustomerSampleStats>()
+    for (const sheet of sheets) {
+      for (const block of sheet.sampleBlocks) {
+        const inputs = block.inputs as Record<string, unknown>
+        if (!inputs) continue
+        const customer = samplePayerName(inputs).trim()
+        if (!customer || customer === '无信息') continue
+        customerOptions.add(customer)
+        if (!hasLabDetectionInput(inputs)) continue
+
+        let row = rows.get(customer)
+        if (!row) {
+          const counts = Object.fromEntries(incomeStatuses.map((status) => [status, 0])) as Record<IncomeStatus, number>
+          row = { customer, total: 0, counts }
+          rows.set(customer, row)
+        }
+        row.total += 1
+        row.counts[this.getIncomeStatus(inputs)] += 1
+      }
+    }
+    const sortNames = (left: string, right: string) => left.localeCompare(right, 'zh-CN')
+    return {
+      customerOptions: [...customerOptions].sort(sortNames),
+      rows: [...rows.values()].sort((left, right) => sortNames(left.customer, right.customer))
+    }
   }
 
   async getFrontendIncomeReport(frontendUserId: string, month = currentMonthInBeijing()) {

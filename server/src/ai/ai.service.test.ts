@@ -41,9 +41,42 @@ describe('AI chat orchestration', () => {
     const f=fixture(),admin={...user,role:'ROOT_ADMIN' as const},automations={canManage:vi.fn().mockResolvedValue(true),capabilities:vi.fn().mockResolvedValue({accounts:[{id:'actor'},{id:'other'}]}),prepare:vi.fn().mockResolvedValue({id:'draft'}),list:vi.fn().mockResolvedValue({items:[]}),conversationDrafts:vi.fn().mockResolvedValue([{id:'draft',status:'PENDING'}])}
     f.prisma.user.findUnique.mockResolvedValue({...admin,disabled:false,deletedAt:null,frontendSubAccountPermissions:[]})
     const service=new AiService(f.prisma as never,f.config as never,f.access as never,f.business as never,automations as never)
-    vi.mocked(generateText).mockImplementation(async options=>{const tools=options.tools as any;expect(tools.automation_capabilities).toBeDefined();expect(tools.prepare_automation).toBeDefined();expect(tools.prepare_business_change).toBeUndefined();expect(Object.keys(tools).some(n=>/confirm|execute|send/.test(n))).toBe(false);await tools.automation_capabilities.execute({});await tools.prepare_automation.execute({definition:{name:'日报'}});return{text:'请核对任务草稿'} as never})
+    const definition = { name: '日报', layout: { title: '检测日报', summaryPosition: 'first', sections: [{ section: 1, title: '每日检测', presentation: 'table' }] } }
+    vi.mocked(generateText).mockImplementation(async options=>{const tools=options.tools as any;expect(tools.automation_capabilities).toBeDefined();expect(tools.prepare_automation).toBeDefined();expect(tools.prepare_business_change).toBeUndefined();expect(Object.keys(tools).some(n=>/confirm|execute|send/.test(n))).toBe(false);await tools.automation_capabilities.execute({});await tools.prepare_automation.execute({definition});return{text:'请核对任务草稿'} as never})
     const response=await service.chat(admin,{...f.body,ownerIds:['other','actor']})
-    expect(automations.prepare).toHaveBeenCalledWith(expect.anything(),{definition:{name:'日报'}},'c',['actor','other']);expect(response.automationDrafts).toEqual([{id:'draft',status:'PENDING'}])
+    const options = vi.mocked(generateText).mock.calls[0][0]
+    expect(options.messages?.map(({ role }) => role)).toEqual(['user'])
+    expect(options.system).toContain('本次额外提供只读自动化任务工具')
+    expect(options.system).toContain('任务仅在用户点击确认启用后生效')
+    expect(automations.prepare).toHaveBeenCalledWith(expect.anything(),{definition},'c',['actor','other']);expect(response.automationDrafts).toEqual([{id:'draft',status:'PENDING'}])
+  })
+  it('revises the prior layout without exposing business tools or accepting a model-selected edit target', async () => {
+    const f = fixture()
+    const admin = { ...user, role: 'ROOT_ADMIN' as const }
+    const previousLayout = { title: '原报告', summaryPosition: 'first', sections: [{ section: 1, title: '检测数', presentation: 'table' }] }
+    const definition = { name: '日报', modelId: 'm', layout: previousLayout }
+    const revised = { ...definition, layout: { ...previousLayout, sections: [{ ...previousLayout.sections[0], presentation: 'list' }] } }
+    const automations = {
+      canManage: vi.fn().mockResolvedValue(true),
+      startCompositionTurn: vi.fn().mockResolvedValue(definition),
+      prepare: vi.fn().mockResolvedValue({ id: 'new-draft' }),
+      conversationDrafts: vi.fn().mockResolvedValue([{ id: 'new-draft' }])
+    }
+    f.prisma.user.findUnique.mockResolvedValue({ ...admin, disabled: false, deletedAt: null, frontendSubAccountPermissions: [] })
+    const service = new AiService(f.prisma as never, f.config as never, f.access as never, f.business as never, automations as never)
+    vi.mocked(generateText).mockImplementation(async options => {
+      const tools = options.tools as unknown as Record<string, { execute: (input: unknown) => Promise<unknown> }>
+      expect(Object.keys(tools)).toEqual(['automation_capabilities', 'prepare_automation'])
+      expect(JSON.stringify(options.messages)).toContain('原报告')
+      expect(await tools.prepare_automation.execute({ definition: { name: '日报' } })).toHaveProperty('error')
+      await tools.prepare_automation.execute({ definition: { ...revised, modelId: 'other-model' }, taskId: 'other-task' })
+      return { text: '已改成列表，请核对排版。' } as never
+    })
+    const result = await service.chat(admin, { ...f.body, text: '把检测结果改成列表', conversationId: 'c', ownerIds: ['actor'], automationComposer: { taskId: 'original' } })
+    expect(automations.startCompositionTurn).toHaveBeenCalledWith(admin, 'c', ['actor'], 'original')
+    expect(automations.prepare).toHaveBeenCalledTimes(1)
+    expect(automations.prepare).toHaveBeenCalledWith(admin, { definition: revised, taskId: 'original' }, 'c', ['actor'])
+    expect(result.automationDrafts).toEqual([{ id: 'new-draft' }])
   })
   it('does not create automation drafts when a natural-language request needs clarification',async()=>{
     const f=fixture(),automations={canManage:vi.fn().mockResolvedValue(true),capabilities:vi.fn().mockResolvedValue({destinations:[{id:'group-a',name:'管理群'},{id:'group-b',name:'管理群'}]}),prepare:vi.fn(),conversationDrafts:vi.fn().mockResolvedValue([])}

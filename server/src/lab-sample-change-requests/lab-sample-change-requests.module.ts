@@ -10,6 +10,7 @@ import { LabSampleChangeRequestsService } from './lab-sample-change-requests.ser
 @Module({
   imports: [AuthModule, AdminModule, LabSheetsModule, SharedPrepaidModule],
   controllers: [LabSampleChangeRequestsController, AdminLabSampleChangeRequestsController],
-  providers: [LabSampleChangeRequestsService]
+  providers: [LabSampleChangeRequestsService],
+  exports: [LabSampleChangeRequestsService]
 })
 export class LabSampleChangeRequestsModule {}

@@ -33,6 +33,7 @@ export const frontendMenuPermissionGroups = [
     children: [
       'FINANCE_EXPENSES',
       'FINANCE_INCOME',
+      'FINANCE_CUSTOMER_SAMPLE_STATS',
       'FINANCE_UNSETTLED',
       'FINANCE_MONTHLY_SETTLEMENT'
     ]

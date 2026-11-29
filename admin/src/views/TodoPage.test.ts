@@ -10,6 +10,7 @@ const element = vi.hoisted(() => ({
   messageBox: { confirm: vi.fn(), prompt: vi.fn() }
 }))
 
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
 vi.mock('../api', () => api)
 vi.mock('element-plus', () => ({ ElMessage: element.message, ElMessageBox: element.messageBox }))
 

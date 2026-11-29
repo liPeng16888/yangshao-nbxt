@@ -16,6 +16,10 @@
           <el-form-item :label="connection?.hasSecret ? 'App Secret（留空保留此机器人已保存密钥）' : 'App Secret'"><el-input v-model="form.appSecret" type="password" show-password autocomplete="new-password" :disabled="mocks || !!savingBot" /></el-form-item>
           <el-form-item :label="activeBot === 'frontend' ? '前端网站 HTTPS 根地址' : '后台网站 HTTPS 根地址'"><el-input v-model="form.publicSiteUrl" :placeholder="activeBot === 'frontend' ? 'https://www.ysjc.art' : 'https://ys.ysjc.art'" :disabled="mocks || !!savingBot" /></el-form-item>
           <el-form-item><el-switch v-model="form.enabled" :active-text="`启用${botLabel(activeBot)}`" :disabled="mocks || !!savingBot" /></el-form-item>
+          <el-form-item v-if="activeBot === 'admin'">
+            <el-switch v-model="form.sampleApprovalsEnabled" active-text="私聊审批样品修改申请" :disabled="mocks || !!savingBot || !form.enabled" />
+            <p class="feishu-help">保存后，新申请将发给已绑定且有权限的管理员。请先用测试账号验证。</p>
+          </el-form-item>
         </el-form>
         <div class="feishu-actions"><el-button type="primary" :disabled="mocks || !!savingBot" :loading="savingBot === activeBot" @click="save">保存连接配置</el-button><el-button :disabled="mocks || !connection?.enabled || !!savingBot" :loading="testingBot === activeBot" @click="test">测试连接</el-button></div>
         <p class="feishu-help">两台机器人须使用不同的 App ID。更换本台 App ID 只撤销本台绑定；仅修改网址或同一应用的密钥不会解绑。不要填写 /admin 或 /api 路径。</p>
@@ -49,7 +53,7 @@ const request = aiClient('admin', import.meta.env.VITE_ADMIN_API_BASE_URL || '/a
 const bots: FeishuBot[] = ['frontend', 'admin'], activeBot = ref<FeishuBot>('frontend')
 const connections = reactive<Partial<Record<FeishuBot, FeishuConfig>>>({})
 const allBindings = reactive<Record<FeishuBot, FeishuBinding[]>>({ frontend: [], admin: [] })
-const emptyForm = () => ({ appId: '', appSecret: '', publicSiteUrl: '', enabled: false })
+const emptyForm = () => ({ appId: '', appSecret: '', publicSiteUrl: '', enabled: false, sampleApprovalsEnabled: false })
 const forms = reactive({ frontend: emptyForm(), admin: emptyForm() })
 const connection = computed(() => connections[activeBot.value]), form = computed(() => forms[activeBot.value]), bindings = computed(() => allBindings[activeBot.value])
 const error = ref(''), loading = ref(false), savingBot = ref<FeishuBot | null>(null), testingBot = ref<FeishuBot | null>(null), inviteUser = ref(''), inviteModel = ref('')
@@ -70,14 +74,21 @@ async function load(bot: FeishuBot, syncForm = false) {
   try {
     const [c, b] = await Promise.all([request<FeishuConfig>(endpoint(bot)), request<FeishuBinding[]>(`${endpoint(bot)}/bindings`)])
     connections[bot] = c; allBindings[bot] = b
-    if (syncForm) Object.assign(forms[bot], { appId: c.appId, publicSiteUrl: c.publicSiteUrl, enabled: c.enabled, appSecret: '' })
+    if (syncForm) Object.assign(forms[bot], { appId: c.appId, publicSiteUrl: c.publicSiteUrl, enabled: c.enabled, sampleApprovalsEnabled: c.sampleApprovalsEnabled ?? false, appSecret: '' })
   } catch (e) { error.value = (e as Error).message } finally { loading.value = false }
 }
 async function perform(bot: FeishuBot, fn: () => Promise<void>) { if (props.mocks || savingBot.value) return; savingBot.value = bot; error.value = ''; try { await fn() } catch (e) { error.value = (e as Error).message } finally { savingBot.value = null } }
 async function save() {
-  const bot = activeBot.value, body = { ...forms[bot] }
+  const bot = activeBot.value
+  const { sampleApprovalsEnabled, ...connection } = forms[bot]
+  const body = bot === 'admin' ? { ...connection, sampleApprovalsEnabled } : connection
   if (props.mocks || !connections[bot] || savingBot.value) return
   if (connections[bot]?.appId && body.appId.trim() !== connections[bot]?.appId) { try { await ElMessageBox.confirm(`更换${botLabel(bot)}的 App ID 会撤销本台已有绑定，需重新邀请；另一台机器人不受影响。`, '更换飞书应用') } catch { return } }
+  if (bot === 'admin' && body.enabled && sampleApprovalsEnabled && !connections[bot]?.sampleApprovalsEnabled) {
+    try {
+      await ElMessageBox.confirm('新样品修改申请会发到已绑定且有审批权限的管理员私聊。确认开启？', '开启飞书私聊审批')
+    } catch { return }
+  }
   await perform(bot, async () => { await request(endpoint(bot), { method: 'PUT', body }); forms[bot].appSecret = ''; if (invitation.value?.bot === bot) invitation.value = null; await load(bot, true); ElMessage.success(`${botLabel(bot)}配置已保存`) })
 }
 async function test() { const bot = activeBot.value; if (props.mocks || testingBot.value) return; testingBot.value = bot; error.value = ''; try { const result = await request<{ ok: boolean }>(`${endpoint(bot)}/test`, { method: 'POST' }); if (result.ok) ElMessage.success(`${botLabel(bot)}长连接成功，请完成事件订阅并发布应用`); else error.value = '尚未建立连接，请核对当前机器人的凭据与网络'; await load(bot) } catch (e) { error.value = (e as Error).message } finally { testingBot.value = null } }

@@ -1,4 +1,5 @@
 import type {
+  CustomerSampleStats,
   IncomeDailyRow,
   IncomePaymentStatus,
   IncomeStatusSummary,
@@ -13,6 +14,10 @@ import { getSmsElementLabel, labReportElements, parseLabElementKeys } from './la
 import { getPayerCustomerDisplayText, getPayerCustomerName } from './sampleCustomers'
 
 export const incomePaymentStatuses: IncomePaymentStatus[] = ['已结款', '未结款', '月结款', '预存款', '未选择']
+
+export function emptyCustomerSampleStats(customer: string): CustomerSampleStats {
+  return { customer, total: 0, counts: { 已结款: 0, 未结款: 0, 月结款: 0, 预存款: 0, 未选择: 0 } }
+}
 
 export interface SharedPrepaidIncomeRecharge {
   rechargeDate: string

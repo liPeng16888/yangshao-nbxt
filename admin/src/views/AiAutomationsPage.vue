@@ -5,7 +5,7 @@
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
     <el-tabs v-model="tab"><el-tab-pane label="定时任务" name="tasks">
       <div class="overview"><div><strong>{{ tasks.length }}</strong><span>任务</span></div><div><strong>{{ tasks.filter(t=>t.status==='ACTIVE').length }}</strong><span>运行中</span></div><div><strong>{{ tasks.filter(t=>t.status==='BLOCKED').length }}</strong><span>需要处理</span></div><p>默认北京时间 · 只读统计 · 推送正文保留 90 天</p></div>
-      <el-empty v-if="!tasks.length" description="还没有定时任务。从日报、周报或未结款提醒开始。"><el-button @click="newTask">创建第一个任务</el-button></el-empty>
+      <el-empty v-if="!tasks.length" description="还没有定时任务。"><el-button @click="newTask">创建第一个任务</el-button></el-empty>
       <el-table v-else :data="tasks"><el-table-column prop="name" label="任务名称" min-width="180" /><el-table-column label="时间与范围" min-width="240"><template #default="{row}"><div>{{ automationSchedule(row.definition.schedule) }}</div><small>{{ row.definition.ownerIds.length }} 个账号 · {{ automationPeriod(row.definition.period) }}</small></template></el-table-column><el-table-column label="状态" min-width="140"><template #default="{row}"><el-tag :type="row.status==='BLOCKED'?'danger':row.status==='ACTIVE'?'success':'info'">{{ automationStatus(row.status) }}</el-tag><div class="error-text">{{ row.lastError }}</div></template></el-table-column><el-table-column label="下次执行" width="175"><template #default="{row}">{{ row.nextRunAt?date(row.nextRunAt):'—' }}</template></el-table-column><el-table-column label="操作" min-width="280"><template #default="{row}"><el-button link type="primary" @click="edit(row)">{{ row.status==='ACTIVE'?'编辑':'核对启用' }}</el-button><el-button link @click="openRuns(row)">执行记录</el-button><el-button link :disabled="row.status!=='ACTIVE'" @click="pause(row)">暂停</el-button><el-button link type="danger" @click="remove(row)">删除</el-button></template></el-table-column></el-table>
     </el-tab-pane><el-tab-pane v-if="caps.canAdmin" label="接收位置与授权" name="settings">
       <el-alert title="群报告对全体群成员可见。这里的账号和字段限制与创建者权限同时生效。子管理员默认不开放自动化。" type="warning" :closable="false" />
@@ -14,19 +14,41 @@
       <p class="muted">本人私聊需要先在「AI API 配置 → 飞书接入」中完成后台机器人绑定。群名称不唯一时，请核对群 ID。</p>
     </el-tab-pane></el-tabs>
 
-    <el-drawer v-model="editor" :title="taskId?'修改任务 · 重新核对后生效':'创建 AI 自动化'" size="min(780px, 100%)" :close-on-click-modal="false">
-      <el-alert title="自然语言和表单都只生成草稿；点击核对卡片中的确认按钮后才会启用。" type="info" :closable="false" />
-      <el-form label-position="top" class="task-form"><div class="two-col"><el-form-item label="数据账号（最多 20 个，确认时固定范围）"><el-select v-model="form.ownerIds" multiple filterable :multiple-limit="20" placeholder="先明确选择账号" @change="scopeChanged"><el-option v-for="a in caps.accounts" :key="a.id" :value="a.id" :label="`${a.username}（${a.account}）`" /></el-select><el-button link @click="selectAll">选择当前全部账号</el-button></el-form-item><el-form-item label="使用模型"><el-select v-model="form.modelId" @change="resetConversation"><el-option v-for="m in caps.models" :key="m.id" :value="m.id" :label="m.name" /></el-select></el-form-item></div>
-      <section class="natural"><strong>用一句话安排任务</strong><p>例如：每天早上 9 点，汇总所选账号昨天的检测情况，发给我。</p><el-input v-model="prompt" type="textarea" :rows="3" placeholder="说明统计内容、时间和接收位置，缺少信息时助手会继续询问" /><div class="actions"><el-button :disabled="useAdminMocks||!form.ownerIds.length||!form.modelId||!prompt.trim()" :loading="busy" @click="ask">{{ conversationId?'继续补充':'让 AI 生成草稿' }}</el-button><el-button v-if="conversationId" link @click="resetConversation">重新描述</el-button></div><div v-for="(m,i) in messages" :key="i" class="chat-line"><strong>{{ m.role==='user'?'我':'助手' }}</strong><AiMessage :role="m.role" :content="m.content" /></div></section>
-      <el-divider>也可以从模板填写</el-divider><div class="templates"><el-button v-for="t in templates" :key="t.key" @click="template(t.key)">{{ t.label }}</el-button></div>
-      <el-form-item label="任务名称"><el-input v-model="form.name" maxlength="80" /></el-form-item>
-      <div class="two-col"><el-form-item label="统计类型"><el-select v-model="form.kind" @change="kindChanged"><el-option label="检测与收入账单双口径" value="report" /><el-option label="长期未结款提醒" value="overdue" /><el-option label="组合读取与统计" value="custom" /></el-select></el-form-item><el-form-item label="统计时间范围"><el-select v-model="form.period" :disabled="form.kind==='overdue'"><el-option label="昨天" value="yesterday" /><el-option label="上周一至周日" value="previous_week" /><el-option label="上个自然月" value="previous_month" /><el-option v-if="form.kind==='overdue'" label="当前未结款状态" value="current" /></el-select></el-form-item></div>
-      <el-form-item v-if="form.kind==='overdue'" label="从样品日期起满多少个自然日"><el-input-number v-model="form.overdueDays" :min="1" :max="3650" /></el-form-item>
-      <section v-if="form.kind==='custom'" class="steps"><div v-for="(s,i) in form.steps" :key="i" class="step"><div class="page-head"><strong>读取步骤 {{ i+1 }}</strong><el-button link type="danger" @click="form.steps.splice(i,1)">移除</el-button></div><el-form-item label="业务菜单"><el-select v-model="s.resource" @change="()=>resetStep(s)"><el-option v-for="m in scopedMenus" :key="m.resource" :value="m.resource" :label="m.label" /></el-select></el-form-item><el-form-item label="此菜单的时间范围"><el-select v-model="s.scope"><el-option label="按任务统计期间" value="period" /><el-option label="全部当前记录（仅无日期菜单）" value="all" /></el-select></el-form-item><el-form-item label="读取字段（仅开放字段可选）"><el-select v-model="s.fields" multiple><el-option v-for="f in fields(s.resource)" :key="f.key" :value="f.key" :label="f.label" /></el-select></el-form-item><div class="two-col"><el-form-item label="按字段分组（每账号独立）"><el-select v-model="s.groupBy" multiple :multiple-limit="3"><el-option v-for="f in fields(s.resource)" :key="f.key" :value="f.key" :label="f.label" /></el-select></el-form-item><el-form-item label="数值字段求和（自动计数）"><el-select v-model="s.sumFields" multiple :multiple-limit="10"><el-option v-for="f in fields(s.resource)" :key="f.key" :value="f.key" :label="f.label" /></el-select></el-form-item></div><div v-for="(f,j) in s.filters" :key="j" class="filter"><el-select v-model="f.field" placeholder="筛选字段"><el-option v-for="x in fields(s.resource)" :key="x.key" :value="x.key" :label="x.label" /></el-select><el-select v-model="f.op"><el-option v-for="(label,op) in operators" :key="op" :value="op" :label="label" /></el-select><el-input :model-value="String(f.value??'')" placeholder="值；数值请加 #，例如 #60" @update:model-value="(v:string)=>f.value=filterValue(v)" /><el-button link @click="s.filters.splice(j,1)">删除</el-button></div><el-button v-if="s.filters.length<12" link @click="s.filters.push({field:'',op:'eq',value:''})">＋ 筛选条件（全部满足）</el-button></div><el-button :disabled="form.steps.length>=6" @click="addStep">＋ 组合另一个菜单</el-button><p class="muted">依赖字段一并校验权限；非数值字段不能求和。日期范围依照各菜单业务日期筛选。</p></section>
-      <div class="two-col"><el-form-item label="运行频率"><el-select v-model="form.schedule.type" @change="scheduleChanged"><el-option label="一次性" value="once" /><el-option label="每天" value="daily" /><el-option label="每周" value="weekly" /><el-option label="每月" value="monthly" /></el-select></el-form-item><el-form-item label="执行时间（北京时间；默认建议 09:00）"><el-input v-model="form.schedule.time" type="time" /></el-form-item></div><el-form-item v-if="form.schedule.type==='once'" label="执行日期"><el-input v-model="form.schedule.date" type="date" /></el-form-item><el-form-item v-if="form.schedule.type==='weekly'" label="周几执行"><el-checkbox-group v-model="form.schedule.weekdays"><el-checkbox v-for="(label,i) in weekdays" :key="i" :value="i+1">{{ label }}</el-checkbox></el-checkbox-group></el-form-item><el-form-item v-if="form.schedule.type==='monthly'" label="每月日期（无该日期的月份跳过）"><el-select v-model="form.schedule.day"><el-option label="月末最后一天" value="last" /><el-option v-for="n in 31" :key="n" :value="n" :label="`${n} 日`" /></el-select></el-form-item>
-      <el-form-item label="接收位置（群成员均可见）"><el-select v-model="form.destinationIds" multiple :multiple-limit="5"><el-option v-for="d in caps.destinations" :key="d.id" :value="d.id" :label="d.name" /></el-select><small v-if="!caps.destinations.length">尚无可用接收位置，请先绑定本人私聊或由主管理员添加群。</small></el-form-item><el-form-item label="推送条件"><el-radio-group v-model="form.sendWhen"><el-radio value="always">无数据也发送</el-radio><el-radio value="nonempty">仅匹配到数据时发送</el-radio></el-radio-group></el-form-item><el-form-item label="AI 说明要求（不会改变统计数字）"><el-input v-model="form.instructions" type="textarea" maxlength="1500" /></el-form-item>
-      <div class="actions"><el-button :disabled="useAdminMocks" @click="preview">预览报告（不推送）</el-button><el-button type="primary" :disabled="useAdminMocks" @click="prepare">生成核对卡片</el-button></div></el-form>
-      <AutomationDraftCard v-for="d in drafts" :key="d.id" :draft="d" :api-base="apiBase" :model-name="caps.models.find(m=>m.id===d.definition.modelId)?.name" @confirmed="confirmed" />
+    <el-drawer v-model="editor" :title="taskId ? '修改定时任务' : '新建定时任务'" size="min(780px, 100%)" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy">
+      <el-form label-position="top" class="two-col">
+        <el-form-item label="数据账号">
+          <el-select v-model="scope.ownerIds" multiple filterable :multiple-limit="20" :disabled="busy" placeholder="选择任务可读取的账号" @change="resetConversation">
+            <el-option v-for="account in caps.accounts" :key="account.id" :value="account.id" :label="`${account.username}（${account.account}）`" />
+          </el-select>
+          <el-button link :disabled="busy" @click="selectAll">选择当前全部账号</el-button>
+        </el-form-item>
+        <el-form-item label="使用模型">
+          <el-select v-model="scope.modelId" :disabled="busy" @change="resetConversation">
+            <el-option v-for="model in compatibleModels" :key="model.id" :value="model.id" :label="model.name" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+
+      <el-alert v-if="!compatibleModels.length" title="请先在 AI API 配置中启用支持工具调用的模型。" type="info" :closable="false" />
+      <p class="muted" v-if="caps.destinations.length">可在描述中指定接收位置，例如{{ caps.destinations.slice(0, 4).map(target => `「${target.name}」`).join('、') }}。</p>
+      <div v-if="messages.length" class="conversation" role="log" aria-label="任务设计对话">
+        <article v-for="(message, index) in messages" :key="index" class="chat-line">
+          <strong>{{ message.role === 'user' ? '我' : '助手' }}</strong>
+          <AiMessage :role="message.role" :content="message.content" />
+        </article>
+      </div>
+      <AutomationDraftCard v-if="draft" :key="draft.id" :draft="draft" :api-base="apiBase"
+        :disabled="busy || Boolean(prompt.trim())" :model-name="caps.models.find(model => model.id === draft?.definition.modelId)?.name" @confirmed="confirmed" />
+      <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+      <section class="natural">
+        <label for="automation-requirement">{{ conversationId ? '继续补充或修改' : '描述你的定时任务' }}</label>
+        <el-input id="automation-requirement" v-model="prompt" type="textarea" :rows="3" maxlength="6000" :disabled="busy"
+          :placeholder="conversationId ? '例如：把摘要放到最前面，欠款明细改成列表。' : '例如：每天上午 9 点汇总昨天的检测情况，用表格展示各账号数据，发给我。'" />
+        <div class="actions">
+          <el-button type="primary" :disabled="!canAsk" :loading="busy" @click="ask">{{ conversationId ? '发送修改或补充' : '生成排版草稿' }}</el-button>
+          <el-button v-if="conversationId" link :disabled="busy" @click="resetConversation">重新描述</el-button>
+        </div>
+      </section>
     </el-drawer>
 
     <el-drawer v-model="runsOpen" title="执行记录与推送状态" size="min(1000px, 100%)"><template v-if="selected"><h3>{{ selected.name }}</h3><p>{{ automationSchedule(selected.definition.schedule) }}</p><div class="actions"><el-button @click="openRuns(selected)">刷新记录</el-button><el-button type="primary" :disabled="selected.status!=='ACTIVE'||busy" @click="execute(selected)">立即执行并推送</el-button></div><el-alert v-if="selected.lastError" :title="selected.lastError" type="error" :closable="false" /><el-empty v-if="!runs.length" description="还没有执行记录" /><section v-for="r in runs" :key="r.id" class="run"><div class="page-head"><strong>{{ date(r.scheduledFor) }} · 版本 {{ r.taskVersion }}</strong><el-tag>{{ automationStatus(r.status) }}</el-tag></div><p class="error-text">{{ r.error }}</p><el-button v-if="['READY','SENT','PARTIAL','SKIPPED'].includes(r.status)" link type="primary" @click="viewReport(r.id)">查看完整报告</el-button><el-button v-if="r.status==='MISSED'&&r.taskVersion===selected.version" link type="primary" @click="execute(selected,r.scheduledFor)">按原统计期间补报</el-button><div v-for="d in r.deliveries" :key="d.id" class="delivery"><span>{{ targetName(d.destinationId) }} · {{ automationStatus(d.status) }}<small>{{ d.error }}</small></span><el-button v-if="['FAILED','UNKNOWN'].includes(d.status)" link @click="retry(d)">{{ d.status==='UNKNOWN'?'核实后重试':'重试此推送' }}</el-button></div></section><el-button v-if="runCursor" @click="loadMoreRuns">加载更早执行记录</el-button></template></el-drawer>
@@ -35,7 +57,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import {onMounted,reactive,ref} from 'vue'
+import {computed,onMounted,reactive,ref} from 'vue'
 import {useRoute} from 'vue-router'
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {currentAdminUser,useAdminMocks} from '../api'
@@ -50,33 +72,72 @@ type Task={id:string;name:string;definition:AutomationDefinition;version:number;
 type Destination={id?:string;name:string;chatId:string;enabled:boolean;allowedUserIds:string[];ownerIds:string[];rules:{resource:string;fields:string[]}[]}
 type Delivery={id:string;destinationId:string;status:string;error?:string};type Run={id:string;taskVersion:number;scheduledFor:string;status:string;error?:string;deliveries:Delivery[]}
 const apiBase=import.meta.env.VITE_ADMIN_API_BASE_URL||'/api',request=aiClient('admin',apiBase),base='/admin/ai/automations',route=useRoute()
-const busy=ref(false),error=ref(''),tab=ref('tasks'),editor=ref(false),tasks=ref<Task[]>([]),taskId=ref(''),drafts=ref<AutomationDraft[]>([])
-const caps=reactive<{accounts:Account[];models:{id:string;name:string}[];destinations:{id:string;name:string}[];menus:Menu[];canAdmin:boolean}>({accounts:[],models:[],destinations:[],menus:[],canAdmin:currentAdminUser()?.role==='ROOT_ADMIN'})
+const busy=ref(false),error=ref(''),tab=ref('tasks'),editor=ref(false),tasks=ref<Task[]>([]),taskId=ref(''), draft=ref<AutomationDraft>()
+const caps=reactive<{accounts:Account[];models:{id:string;name:string;tools:boolean}[];destinations:{id:string;name:string}[];menus:Menu[];canAdmin:boolean}>({accounts:[],models:[],destinations:[],menus:[],canAdmin:currentAdminUser()?.role==='ROOT_ADMIN'})
 const settings=reactive<{users:(Account&{role:string})[];permissions:{userId:string;enabled:boolean}[];destinations:Destination[];accounts:Account[];catalog:Menu[]}>({users:[],permissions:[],destinations:[],accounts:[],catalog:[]})
-const scopedMenus=ref<Menu[]>([]),prompt=ref(''),conversationId=ref(''),messages=ref<{role:string;content:string}[]>([])
-const initial=():AutomationDefinition=>({name:'检测日报',kind:'report',ownerIds:[],schedule:{type:'daily',time:'09:00'},period:'yesterday',overdueDays:30,steps:[],sendWhen:'always',modelId:'',destinationIds:[],instructions:'用中文简要说明统计结果，不推测原因。'})
-const form=reactive(initial()),templates=[{key:'daily',label:'日报'},{key:'weekly',label:'周报'},{key:'monthly',label:'月报'},{key:'overdue',label:'长期未结款提醒'}],weekdays=['周一','周二','周三','周四','周五','周六','周日']
-const operators={eq:'等于',ne:'不等于',gt:'大于',gte:'大于等于',lt:'小于',lte:'小于等于',contains:'包含'}
+const scope = reactive({ ownerIds: [] as string[], modelId: '' })
+const prompt = ref('')
+const conversationId = ref('')
+const messages = ref<{role:string;content:string}[]>([])
+const compatibleModels = computed(() => caps.models.filter(model => model.tools))
+const canAsk = computed(() => !useAdminMocks && scope.ownerIds.length > 0 && Boolean(scope.modelId && prompt.value.trim()))
 const date=(s:string)=>new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}),copy=<T,>(v:T):T=>JSON.parse(JSON.stringify(v))
 async function action(f:()=>Promise<void>){if(busy.value)return;busy.value=true;error.value='';try{await f()}catch(e){if(e!=='cancel'&&e!=='close'){error.value=(e as Error).message||'操作失败';ElMessage.error(error.value)}}finally{busy.value=false}}
 async function load(){if(useAdminMocks)return;Object.assign(caps,await request(base+'/capabilities'));tasks.value=(await request<{items:Task[]}>(base)).items;if(caps.canAdmin)Object.assign(settings,await request(base+'/settings'))}
 const refresh=()=>action(load)
-function newTask(){taskId.value='';Object.assign(form,initial(),{modelId:caps.models[0]?.id||''});drafts.value=[];resetConversation();scopedMenus.value=[];editor.value=true}
-function resetConversation(){conversationId.value='';messages.value=[];drafts.value=[]}
-async function scopeChanged(){resetConversation();scopedMenus.value=await request<{menus:Menu[]}>(base+'/capabilities',{method:'POST',body:{ownerIds:form.ownerIds}}).then(r=>r.menus).catch(()=>[])}
-function selectAll(){if(caps.accounts.length>20){ElMessage.warning('账号超过 20 个，请明确选择本次范围');return}form.ownerIds=caps.accounts.map(a=>a.id);void scopeChanged()}
-async function edit(t:Task){taskId.value=t.id;Object.assign(form,copy(t.definition));resetConversation();await scopeChanged();editor.value=true}
-function template(k:string){form.kind=k==='overdue'?'overdue':'report';form.name=templates.find(t=>t.key===k)!.label;form.period=k==='overdue'?'current':k==='weekly'?'previous_week':k==='monthly'?'previous_month':'yesterday';form.schedule=k==='weekly'?{type:'weekly',time:'09:00',weekdays:[1]}:k==='monthly'?{type:'monthly',time:'09:00',day:1}:{type:'daily',time:'09:00'};form.sendWhen=k==='overdue'?'nonempty':'always';form.steps=[];drafts.value=[]}
-function kindChanged(){form.steps=[];if(form.kind==='overdue'){form.period='current';form.sendWhen='nonempty'}else{form.period='yesterday';form.sendWhen='always'}if(form.kind==='custom')addStep()}
-function scheduleChanged(){const {type,time}=form.schedule;form.schedule=type==='weekly'?{type,time,weekdays:[1]}:type==='monthly'?{type,time,day:1}:type==='once'?{type,time,date:new Date(Date.now()+8*3600000).toISOString().slice(0,10)}:{type,time}}
-const fields=(r:string)=>scopedMenus.value.find(m=>m.resource===r)?.fields||[]
-function addStep(){form.steps.push({resource:'',fields:[],scope:'period',filters:[],groupBy:[],sumFields:[]})}
-function resetStep(s:AutomationDefinition['steps'][number]){s.fields=[];s.filters=[];s.groupBy=[];s.sumFields=[]}
-function filterValue(v:string):string|number|boolean|null{if(v==='null')return null;if(v==='true'||v==='false')return v==='true';if(v.startsWith('#')&&v.length>1&&Number.isFinite(Number(v.slice(1))))return Number(v.slice(1));return v}
-const prepare=()=>action(async()=>{drafts.value=[await request<AutomationDraft>(base+'/drafts',{method:'POST',body:{definition:copy(form),...(taskId.value?{taskId:taskId.value}:{})}})];ElMessage.success('核对卡片已生成，请在下方确认')})
-const preview=()=>action(async()=>{report.value=await request<AutomationReport>(base+'/preview',{method:'POST',body:copy(form)});reportOpen.value=true})
-const ask=()=>action(async()=>{const text=prompt.value.trim();const result=await request<AiChatResponse>('/ai/chat',{method:'POST',body:{modelId:form.modelId,ownerIds:[...form.ownerIds],text:`请协助设置只读 AI 自动化任务，先生成核对草稿，不要直接启用。${taskId.value?`这是修改任务，任务 ID 为 ${taskId.value}，现有定义：${JSON.stringify(form)}。`:''}${text}`,...(conversationId.value?{conversationId:conversationId.value}:{})}});messages.value.push({role:'user',content:text},{role:'assistant',content:result.answer});conversationId.value=result.conversationId;drafts.value=result.automationDrafts||[];prompt.value=''})
-async function confirmed(){await action(async()=>{await load();ElMessage.success('任务已启用，将由服务端定时执行')})}
+function resetConversation() {
+  conversationId.value = ''
+  messages.value = []
+  draft.value = undefined
+  error.value = ''
+}
+function newTask() {
+  taskId.value = ''
+  scope.ownerIds = []
+  scope.modelId = compatibleModels.value[0]?.id ?? ''
+  resetConversation()
+  prompt.value = ''
+  editor.value = true
+}
+function selectAll() {
+  if (caps.accounts.length > 20) {
+    ElMessage.warning('账号超过 20 个，请明确选择本次范围')
+    return
+  }
+  scope.ownerIds = caps.accounts.map(account => account.id)
+  resetConversation()
+}
+function edit(task: Task) {
+  newTask()
+  taskId.value = task.id
+  scope.ownerIds = [...task.definition.ownerIds]
+  if (compatibleModels.value.some(model => model.id === task.definition.modelId)) scope.modelId = task.definition.modelId
+}
+const ask = () => action(async () => {
+  if (!canAsk.value) return
+  const text = prompt.value.trim()
+  const previousId = draft.value?.id
+  draft.value = undefined
+  const result = await request<AiChatResponse>('/ai/chat', {
+    method: 'POST',
+    body: {
+      modelId: scope.modelId,
+      ownerIds: [...scope.ownerIds],
+      text,
+      automationComposer: taskId.value ? { taskId: taskId.value } : {},
+      ...(conversationId.value ? { conversationId: conversationId.value } : {})
+    }
+  })
+  messages.value.push({ role: 'user', content: text }, { role: 'assistant', content: result.answer })
+  conversationId.value = result.conversationId
+  draft.value = result.automationDrafts?.find(item => item.id !== previousId && item.preview && (item.taskId || '') === taskId.value)
+  prompt.value = ''
+})
+async function confirmed() {
+  editor.value = false
+  ElMessage.success('任务已启用，将由服务端定时执行')
+  await refresh()
+}
 const pause=(t:Task)=>action(async()=>{await request(`${base}/${t.id}/pause`,{method:'POST'});await load()})
 const remove=(t:Task)=>action(async()=>{await ElMessageBox.confirm(`删除「${t.name}」并停止后续执行？审计状态保留。`,'删除任务',{type:'warning'});await request(`${base}/${t.id}`,{method:'DELETE'});await load()})
 const selected=ref<Task>(),runsOpen=ref(false),runs=ref<Run[]>([]),runCursor=ref<string|null>(null),reportOpen=ref(false),report=ref<AutomationReport>()
@@ -92,8 +153,25 @@ const destinationOpen=ref(false),groups=ref<{id:string;name:string}[]>([]),desti
 const editDestination=(d?:Destination)=>action(async()=>{groups.value=await request(base+'/groups');Object.assign(destination,{id:undefined,name:'',chatId:'',enabled:true,allowedUserIds:[],ownerIds:[],rules:[]},d?copy(d):{});destinationOpen.value=true})
 function setRule(m:Menu,fields:string[]){destination.rules=destination.rules.filter(r=>r.resource!==m.resource);if(fields.length)destination.rules.push({resource:m.resource,fields})}
 const saveDestination=()=>action(async()=>{const {id,name,chatId,enabled,allowedUserIds,ownerIds,rules}=destination;await request(base+'/destinations'+(id?'/'+id:''),{method:id?'PUT':'POST',body:{name,chatId,enabled,allowedUserIds,ownerIds,rules}});destinationOpen.value=false;await load()})
-onMounted(async()=>{await refresh();if(typeof route.query.task==='string'){const t=tasks.value.find(t=>t.id===route.query.task);if(t)await openRuns(t)}if(typeof route.query.run==='string')await viewReport(route.query.run);if(typeof route.query.draft==='string')await action(async()=>{drafts.value=[await request<AutomationDraft>(base+'/drafts/'+encodeURIComponent(String(route.query.draft)))];editor.value=true})})
+onMounted(async () => {
+  await refresh()
+  if (typeof route.query.task === 'string') {
+    const task = tasks.value.find(item => item.id === route.query.task)
+    if (task) await openRuns(task)
+  }
+  if (typeof route.query.run === 'string') await viewReport(route.query.run)
+  if (typeof route.query.draft === 'string') await action(async () => {
+    const loaded = await request<AutomationDraft>(base + '/drafts/' + encodeURIComponent(String(route.query.draft)))
+    newTask()
+    taskId.value = loaded.taskId || ''
+    scope.ownerIds = [...loaded.definition.ownerIds]
+    scope.modelId = loaded.definition.modelId
+    conversationId.value = loaded.conversationId || ''
+    draft.value = loaded
+  })
+})
+
 </script>
 <style scoped>
-.automations{padding:24px;background:#fff;border-radius:14px;min-height:70vh;color:#293945}.page-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.page-head h2{margin:0;font-size:22px}.page-head p,.muted,small{color:#6e8190;font-size:13px}.automations>.el-alert{margin:16px 0}.overview{display:flex;align-items:center;gap:36px;padding:20px;background:#f2f6f8;border-radius:10px;margin:14px 0}.overview strong{display:block;font-size:26px}.overview span,.overview p{color:#728593;font-size:13px}.overview p{margin-left:auto}.two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px}.task-form{margin-top:20px}.el-select{width:100%}.natural,.step{padding:16px;background:#f5f8fa;border:1px solid #e0e7eb;border-radius:10px;margin-bottom:14px}.natural p{font-size:13px;color:#6a7e8c}.templates,.actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.actions .el-button,.templates .el-button{margin-left:0}.chat-line{margin-top:16px;border-top:1px solid #e0e7eb;padding-top:12px}.filter{display:grid;grid-template-columns:1fr 100px 1fr 38px;gap:6px;margin-bottom:8px}.run{padding:18px;border:1px solid #e0e7eb;border-radius:10px;margin-top:16px}.delivery,.permission-row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;gap:12px}.delivery small{display:block}.error-text{font-size:12px;color:#aa493e;overflow-wrap:anywhere}.field-rules{width:100%;max-height:340px;overflow:auto}.field-rules details{padding:8px;border-bottom:1px solid #e0e7eb}.field-rules summary{cursor:pointer}.field-rules :deep(.el-checkbox__label){white-space:normal}.field-rules .el-checkbox{height:auto;min-height:28px}.automation-draft{margin-top:16px}@media(max-width:650px){.automations{padding:14px}.two-col{grid-template-columns:1fr}.overview{gap:20px;flex-wrap:wrap}.overview p{margin:0}.filter{grid-template-columns:1fr 1fr}.page-head{align-items:flex-start}}
+.automations{padding:24px;background:#fff;border-radius:14px;min-height:70vh;color:#293945}.page-head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.page-head h2{margin:0;font-size:22px}.page-head p,.muted,small{color:#6e8190;font-size:13px}.automations>.el-alert{margin:16px 0}.overview{display:flex;align-items:center;gap:36px;padding:20px;background:#f2f6f8;border-radius:10px;margin:14px 0}.overview strong{display:block;font-size:26px}.overview span,.overview p{color:#728593;font-size:13px}.overview p{margin-left:auto}.two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px}.task-form{margin-top:20px}.el-select{width:100%}.natural{padding:16px;background:#f5f8fa;border:1px solid #e0e7eb;border-radius:10px;margin-bottom:14px}.natural{margin-top:16px}.natural label{display:block;font-weight:600;margin-bottom:8px}.conversation{margin-bottom:12px}.actions{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.actions .el-button{margin-left:0}.chat-line{margin-top:16px;border-top:1px solid #e0e7eb;padding-top:12px}.run{padding:18px;border:1px solid #e0e7eb;border-radius:10px;margin-top:16px}.delivery,.permission-row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;gap:12px}.delivery small{display:block}.error-text{font-size:12px;color:#aa493e;overflow-wrap:anywhere}.field-rules{width:100%;max-height:340px;overflow:auto}.field-rules details{padding:8px;border-bottom:1px solid #e0e7eb}.field-rules summary{cursor:pointer}.field-rules :deep(.el-checkbox__label){white-space:normal}.field-rules .el-checkbox{height:auto;min-height:28px}.automation-draft{margin-top:16px}@media(max-width:650px){.automations{padding:14px}.two-col{grid-template-columns:1fr}.overview{gap:20px;flex-wrap:wrap}.overview p{margin:0}.page-head{align-items:flex-start}}
 </style>

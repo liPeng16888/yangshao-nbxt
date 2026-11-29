@@ -5,6 +5,51 @@ import type { CurrentUser } from '../auth/current-user'
 import { defaultLabParameters } from '../common/lab'
 import { FinanceService } from './finance.service'
 
+describe('FinanceService customer sample statistics', () => {
+  it('counts each detected sample under its payer and current payment status', async () => {
+    const sample = (inputs: Record<string, unknown>) => ({ inputs })
+    const prisma = {
+      customer: { findMany: vi.fn().mockResolvedValue([{ name: '零样品客户' }]) },
+      labSheet: { findMany: vi.fn().mockResolvedValue([{ sampleBlocks: [
+        sample({ customerText: '甲客户', ironRaw: 0, siliconRaw: 2, paymentStatus: '已结款' }),
+        sample({ customerText: '甲客户', aluminumRaw: '1.2', paymentStatus: '未结款' }),
+        sample({ customerText: '甲客户', ironRaw: 1, recipientCustomerText: '数据发送对象', paymentStatus: '月结款' }),
+        sample({ customers: [{ name: '乙客户' }], densityRaw: 1, paymentStatus: '预存款' }),
+        sample({ customerText: '乙客户', sulfur: 0.05 }),
+        sample({ customerText: '乙客户', completed: true, price: 60, paymentStatus: '已结款' }),
+        sample({ ironRaw: 1 })
+      ] }]) }
+    }
+    const service = new FinanceService(prisma as never, {} as never, {} as never)
+
+    const result = await service.getFrontendCustomerSampleStats('front-1', '2026-11-01', '2026-11-29')
+
+    expect(prisma.labSheet.findMany).toHaveBeenCalledWith({
+      where: { frontendUserId: 'front-1', date: { gte: '2026-11-01', lte: '2026-11-29' } },
+      select: { sampleBlocks: { select: { inputs: true } } }
+    })
+    expect(prisma.customer.findMany).toHaveBeenCalledWith({ where: { frontendUserId: 'front-1' }, select: { name: true } })
+    expect(result.customerOptions).toEqual(expect.arrayContaining(['甲客户', '乙客户', '零样品客户']))
+    expect(result.customerOptions).toHaveLength(3)
+    expect(result.rows).toEqual(expect.arrayContaining([
+      { customer: '甲客户', total: 3, counts: { 已结款: 1, 未结款: 1, 月结款: 1, 预存款: 0, 未选择: 0 } },
+      { customer: '乙客户', total: 2, counts: { 已结款: 0, 未结款: 0, 月结款: 0, 预存款: 1, 未选择: 1 } }
+    ]))
+    expect(result.rows).toHaveLength(2)
+  })
+
+  it.each([
+    ['2026-02-30', '2026-03-06'],
+    ['2026-11-29', '2026-11-01'],
+    ['', '2026-11-01']
+  ])('rejects an invalid date range %s to %s before querying', async (start, end) => {
+    const findMany = vi.fn()
+    const service = new FinanceService({ labSheet: { findMany } } as never, {} as never, {} as never)
+    await expect(service.getFrontendCustomerSampleStats('front-1', start, end)).rejects.toThrow('请选择有效的开始日期和结束日期')
+    expect(findMany).not.toHaveBeenCalled()
+  })
+})
+
 function getElementCounts(elementNote: string) {
   const service = new FinanceService({} as never, {} as never, {} as never)
   return (service as unknown as {

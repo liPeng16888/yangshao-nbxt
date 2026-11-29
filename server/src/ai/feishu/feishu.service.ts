@@ -17,7 +17,7 @@ import { feishuOwners } from './feishu-owner-scope'
 import { AutomationService } from '../automation/automation.service'
 
 const proofSchema = z.object({ proof: z.string().min(20).max(100) }).strict()
-const configSchema = z.object({ appId: z.string().trim().max(100), appSecret: z.string().trim().max(500).optional(), publicSiteUrl: z.string().trim().max(300), enabled: z.boolean() }).strict()
+const configSchema = z.object({ appId: z.string().trim().max(100), appSecret: z.string().trim().max(500).optional(), publicSiteUrl: z.string().trim().max(300), enabled: z.boolean(), sampleApprovalsEnabled: z.boolean().optional() }).strict()
 type Db = PrismaService | Prisma.TransactionClient
 
 @Injectable()
@@ -25,7 +25,7 @@ export class FeishuService {
   constructor(private readonly prisma: PrismaService, private readonly config: AiConfigService, private readonly access: AiAccessService, private readonly ai: AiService, private readonly auth: AuthService, @Optional() private readonly automations?:AutomationService) {}
   async settings(bot: FeishuBot, db: Db = this.prisma) {
     feishuBot(bot)
-    return await db.aiFeishuConfig.findUnique({ where: { id: bot } }) || { id: bot, appId: '', appSecretCipher: '', publicSiteUrl: '', enabled: false, revision: 1 }
+    return await db.aiFeishuConfig.findUnique({ where: { id: bot } }) || { id: bot, appId: '', appSecretCipher: '', publicSiteUrl: '', enabled: false, sampleApprovalsEnabled: false, revision: 1 }
   }
   private botFor(user: CurrentUser): FeishuBot { return this.access.isAdmin(user) ? 'admin' : 'frontend' }
   private assertAudience(bot: FeishuBot, user: CurrentUser) {
@@ -34,7 +34,7 @@ export class FeishuService {
   async getConfig(user: CurrentUser, bot: FeishuBot) {
     this.config.assertRoot(user)
     const c = await this.settings(bot)
-    return { bot, appId: c.appId, publicSiteUrl: c.publicSiteUrl, enabled: c.enabled, hasSecret: !!c.appSecretCipher, revision: c.revision }
+    return { bot, appId: c.appId, publicSiteUrl: c.publicSiteUrl, enabled: c.enabled, sampleApprovalsEnabled: bot === 'admin' && c.sampleApprovalsEnabled, hasSecret: !!c.appSecretCipher, revision: c.revision }
   }
   async saveConfig(user: CurrentUser, bot: FeishuBot, input: unknown) {
     this.config.assertRoot(user)
@@ -49,11 +49,13 @@ export class FeishuService {
       const changedApp = old.appId !== b.appId
       const appSecretCipher = b.appSecret ? encryptAiKey(b.appSecret) : changedApp ? '' : old.appSecretCipher
       if (b.enabled && (!b.appId || !appSecretCipher || !publicSiteUrl)) throw new BadRequestException('启用前请填写 App ID、App Secret 和网站 HTTPS 地址')
-      await tx.aiFeishuConfig.upsert({ where: { id: bot }, create: { id: bot, appId: b.appId, appSecretCipher, publicSiteUrl, enabled: b.enabled, revision: 2 }, update: { appId: b.appId, appSecretCipher, publicSiteUrl, enabled: b.enabled, revision: { increment: 1 } } })
+      const sampleApprovalsEnabled = bot === 'admin' && b.enabled &&
+        (b.sampleApprovalsEnabled ?? (!changedApp && old.sampleApprovalsEnabled))
+      await tx.aiFeishuConfig.upsert({ where: { id: bot }, create: { id: bot, appId: b.appId, appSecretCipher, publicSiteUrl, enabled: b.enabled, sampleApprovalsEnabled, revision: 2 }, update: { appId: b.appId, appSecretCipher, publicSiteUrl, enabled: b.enabled, sampleApprovalsEnabled, revision: { increment: 1 } } })
       await tx.aiFeishuSession.updateMany({ where: { configId: bot }, data: { revision: { increment: 1 }, conversationId: null, grantsCipher: null, authorityHash: null, accessProofHash: null } })
       await tx.aiFeishuInvitation.updateMany({ where: { configId: bot, usedAt: null }, data: { usedAt: new Date() } })
       if (changedApp) await tx.aiFeishuBinding.updateMany({ where: { configId: bot }, data: { enabled: false, revokedAt: new Date(), revision: { increment: 1 } } })
-      await tx.aiAuditLog.create({ data: { actorId: user.id, action: 'FEISHU_CONFIG_SAVED', detail: { bot, appId: b.appId, enabled: b.enabled, changedApp } } })
+      await tx.aiAuditLog.create({ data: { actorId: user.id, action: 'FEISHU_CONFIG_SAVED', detail: { bot, appId: b.appId, enabled: b.enabled, sampleApprovalsEnabled, changedApp } } })
     })
     return this.getConfig(user, bot)
   }

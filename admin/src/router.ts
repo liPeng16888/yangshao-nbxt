@@ -77,7 +77,7 @@ export const router = createRouter({
 router.beforeEach((to) => {
   const token = localStorage.getItem(ADMIN_TOKEN_KEY)
   if (to.path !== '/login' && !token) {
-    if (to.path.startsWith('/ai/feishu/')) rememberFeishuReturn('admin', to.fullPath)
+    if (to.path.startsWith('/ai/feishu/') || to.path === '/todos') rememberFeishuReturn('admin', to.fullPath)
     return '/login'
   }
   if (to.path === '/login' && token) return feishuLoginReturn('admin', true)

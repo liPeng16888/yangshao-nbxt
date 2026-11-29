@@ -43,6 +43,17 @@ export class FinanceController {
     return this.finance.getFrontendIncomeReport(user.dataOwnerId, month)
   }
 
+  @Get('finance/customer-sample-stats')
+  @Roles(UserRole.FRONTEND_USER)
+  @FrontendPermission('FINANCE_CUSTOMER_SAMPLE_STATS')
+  customerSampleStats(
+    @CurrentUserInfo() user: CurrentUser,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string
+  ) {
+    return this.finance.getFrontendCustomerSampleStats(user.dataOwnerId, startDate, endDate)
+  }
+
   @Get('finance/unsettled-samples')
   @Roles(UserRole.FRONTEND_USER)
   @FrontendPermission('FINANCE_UNSETTLED')

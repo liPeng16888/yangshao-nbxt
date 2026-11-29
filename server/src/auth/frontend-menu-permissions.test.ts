@@ -22,6 +22,7 @@ describe('frontend menu permission catalog', () => {
       'PREPAID_SETTLEMENTS',
       'FINANCE_EXPENSES',
       'FINANCE_INCOME',
+      'FINANCE_CUSTOMER_SAMPLE_STATS',
       'FINANCE_UNSETTLED',
       'FINANCE_MONTHLY_SETTLEMENT',
       'REPORTS',
@@ -40,10 +41,11 @@ describe('frontend menu permission catalog', () => {
     expect(frontendMenuPermissionGroups.find((group) => group.key === 'FINANCE')?.children).toEqual([
       'FINANCE_EXPENSES',
       'FINANCE_INCOME',
+      'FINANCE_CUSTOMER_SAMPLE_STATS',
       'FINANCE_UNSETTLED',
       'FINANCE_MONTHLY_SETTLEMENT'
     ])
-    expect(new Set(allFrontendMenuPermissions).size).toBe(26)
+    expect(new Set(allFrontendMenuPermissions).size).toBe(27)
     expect(frontendMenuPermissionGroups.every((group) => group.children.length > 0)).toBe(true)
   })
 })

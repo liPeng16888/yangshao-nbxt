@@ -8,7 +8,16 @@ import {menuCatalog} from '../../server/src/ai/ai-menu-catalog'
 import {menuNodes,deniedGuards,selection,toggleEntries,toggleField} from './permissions'
 const samples=menuCatalog.find(e=>e.key==='samples')!,employees=menuCatalog.find(e=>e.key==='employees')!
 describe('AI menu-tree permission configuration',()=>{
-  it('covers every frontend navigation leaf',()=>{const paths=new Set(menuCatalog.map(c=>c.frontend?.path));for(const parent of frontendNavigation)for(const leaf of parent.children||[parent])expect(paths.has(leaf.path),leaf.path).toBe(true)})
+  it('covers every AI-enabled frontend navigation leaf', () => {
+    const paths = new Set(menuCatalog.map(entry => entry.frontend?.path))
+    // This web report includes completed samples. Keep it out of the AI tool
+    // catalog until it can enforce the assistant's separate sample access rules.
+    const webOnlyReports = new Set(['/finance/customer-sample-stats'])
+    const leaves = frontendNavigation.flatMap(parent => parent.children || [parent])
+    for (const leaf of leaves) {
+      expect(paths.has(leaf.path), leaf.path).toBe(!webOnlyReports.has(leaf.path))
+    }
+  })
   it('covers every backend navigation leaf and standalone menu',()=>{const paths=new Set(menuCatalog.map(c=>c.admin?.path));for(const path of [...employeeAttendanceNavigation.map(n=>n.path),...prepaidNavigation.map(n=>n.path),...financeNavigationGroups.flatMap(g=>g.children.map(n=>n.path)),'/data','/todos','/customer-overview','/medicine-inventory','/abnormal','/accounts','/ai-settings','/blacklist'])expect(paths.has(path),path).toBe(true)})
   it('builds first/second-level trees without exposing raw field lists by default',()=>{const group=menuNodes(menuCatalog,'frontend').find(n=>n.label==='数据计算')!;expect(group.children?.map(n=>n.label)).toEqual(['数据计算','标样计算','系数计算']);expect(menuNodes(menuCatalog,'frontend').length).toBe(frontendNavigation.length)})
   it('selecting an entire parent grants every eligible child and field',()=>{const group=menuNodes(menuCatalog,'frontend').find(n=>n.label==='员工考勤')!;const next=toggleEntries(group.entries,[],'read',true,'frontend',new Set());expect(selection(group.entries,next,'read','frontend',new Set()).checked).toBe(true);expect(next.find(r=>r.resource==='payroll')).toBeDefined()})

@@ -1,6 +1,7 @@
-import { Injectable, type OnApplicationBootstrap, type BeforeApplicationShutdown, BadRequestException, HttpException } from '@nestjs/common'
+import { Injectable, type OnApplicationBootstrap, type BeforeApplicationShutdown, BadRequestException, HttpException, Optional } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import { PrismaService } from '../../prisma/prisma.service'
+import { SampleApprovalService } from './sample-approval.service'
 import { FeishuService } from './feishu.service'
 import { FeishuTransport, FeishuTransportFactory } from './feishu.transport'
 import { encryptAiKey, decryptAiKey } from '../ai.security'
@@ -16,7 +17,9 @@ export class FeishuRuntime implements OnApplicationBootstrap, BeforeApplicationS
   private closing = false
   private readonly workerId = randomUUID()
   private readonly workers: Record<FeishuBot, BotWorker>
-  constructor(private readonly prisma: PrismaService, private readonly service: FeishuService, factory: FeishuTransportFactory) {
+  constructor(private readonly prisma: PrismaService, private readonly service: FeishuService, factory: FeishuTransportFactory,
+    @Optional() private readonly sampleApprovals?: SampleApprovalService
+  ) {
     const create = (): BotWorker => ({ transport: factory.create(), fingerprint: '', retryAt: 0, ready: false })
     this.workers = { frontend: create(), admin: create() }
   }
@@ -100,6 +103,7 @@ export class FeishuRuntime implements OnApplicationBootstrap, BeforeApplicationS
     if (this.closing || this.status(bot).state !== 'connected') return
     c = await this.service.settings(bot)
     if (!c.enabled || w.fingerprint !== `${c.revision}:${c.enabled}`) return
+    if (bot === 'admin') await this.sampleApprovals?.tick(w.transport).catch(() => w.transport.error('样品审批通知暂未同步，将自动重试'))
     const event = await this.prisma.aiFeishuEvent.findFirst({ where: { configId: bot, status: { in: ['READY', 'PENDING'] } }, orderBy: { sequence: 'asc' } })
     if (!event || event.nextAttemptAt > new Date()) return
     if (event.configRevision !== c.revision || event.appId !== c.appId) { await this.prisma.aiFeishuEvent.update({ where: { id: event.id }, data: { status: 'FAILED', lastError: 'CONFIG_CHANGED' } }); return }
@@ -110,7 +114,12 @@ export class FeishuRuntime implements OnApplicationBootstrap, BeforeApplicationS
       let outputs: Outbound[]
       try {
         const input = JSON.parse(decryptAiKey(event.inputCipher)) as FeishuInput
-        outputs = await this.service.handle(peer, input, input.imageKey ? () => w.transport.image(input.messageId!, input.imageKey!) : undefined)
+        if (input.actionToken?.startsWith('sample:')) {
+          if (!this.sampleApprovals) throw new BadRequestException('样品审批未启用')
+          outputs = await this.sampleApprovals.review(peer, input)
+        } else {
+          outputs = await this.service.handle(peer, input, input.imageKey ? () => w.transport.image(input.messageId!, input.imageKey!) : undefined)
+        }
       } catch (e) { outputs = [{ type: 'text', content: publicError(e) }] }
       await this.prisma.aiFeishuEvent.update({ where: { id: event.id }, data: { status: 'READY', outputCipher: encryptAiKey(JSON.stringify(outputs)) } })
       return

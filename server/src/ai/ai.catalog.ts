@@ -19,7 +19,11 @@ export const modelSchema = z.object({ name: z.string().trim().min(1).max(60), mo
 export const entryContextSchema = z.object({ scene: resourceSchema, action: z.string().min(1).max(60).optional(), date: dateSchema, sequence: z.string().max(100).optional() }).strict()
 export type EntryContext = z.infer<typeof entryContextSchema>
 export const chatSchema = z.object({ conversationId: z.string().max(100).optional(), modelId: z.string().min(1).max(100), ownerId: z.string().trim().min(1).max(100).optional(),ownerIds:ownerIdsSchema.optional(),
-  text: z.string().trim().max(6000), attachmentIds: z.array(z.string().max(100)).max(3).default([]), grants: z.record(z.string(), z.string().max(2000)).default({}), entryContext: entryContextSchema.optional() }).strict().refine(x => x.text.length > 0 || x.attachmentIds.length > 0, '请输入消息或上传照片').refine(value=>!(value.ownerId&&value.ownerIds),'不能同时指定单账号和多账号')
+  text: z.string().trim().max(6000), attachmentIds: z.array(z.string().max(100)).max(3).default([]), grants: z.record(z.string(), z.string().max(2000)).default({}), entryContext: entryContextSchema.optional(),
+  automationComposer: z.object({ taskId: z.string().min(1).max(100).optional() }).strict().optional()
+}).strict().refine(x => x.text.length > 0 || x.attachmentIds.length > 0, '请输入消息或上传照片')
+  .refine(value=>!(value.ownerId&&value.ownerIds),'不能同时指定单账号和多账号')
+  .refine(value=>!value.automationComposer || Boolean(value.text && value.ownerIds?.length && !value.entryContext && !value.attachmentIds.length), '自动化需要文字描述和明确选择的数据账号')
 export const confirmationSchema = z.object({ decision: z.enum(['confirm', 'reject']),ownerIds:ownerIdsSchema.optional(), grants: z.record(z.string(), z.string().max(2000)).default({}) }).strict()
 export const expenseSchema = z.object({ paymentDate: dateSchema, item: z.string().trim().min(1).max(200), amount: z.number().positive().max(9999999999.99).refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 0.00001, '金额最多两位小数'), paymentMethod: z.enum(['cash', 'online']), remark: z.string().max(500).optional() }).strict()
 export const customerSchema = z.object({ name: z.string().trim().min(1).max(100), phone: z.string().max(60).optional(), wechat: z.string().max(100).optional(), wechatNickname: z.string().max(100).optional() }).strict()

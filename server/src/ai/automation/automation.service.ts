@@ -11,14 +11,15 @@ import { AiConfigService } from '../ai-config.service';
 import { catalog } from '../ai.catalog';
 import { transactionServices } from '../ai-transaction';
 import { decryptAiKey, encryptAiKey, providerFetch, validateEndpoint } from '../ai.security';
-import { AutomationReportService, type AutomationReport } from './automation-report.service';
+import { AutomationReportService, layoutPreview, type AutomationReport } from './automation-report.service';
 import { AutomationFeishuService } from './automation-feishu.service';
-import { beijingDate, definitionSchema, nextTimes, requirements, type Definition } from './automation.schema';
+import { beijingDate, calculationRules, definitionSchema, nextTimes, reportLayoutSchema, reportSectionSpecs, requirements, type Definition } from './automation.schema';
 import { reviewText } from './automation-card';
 import { boundary, protectedOutput } from '../ai-output';
 const json = (v: unknown) => JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
-export const draftSchema = z.object({ definition: definitionSchema, taskId: z.string().optional() }).strict();
+const draftSchema = z.object({ definition: definitionSchema, taskId: z.string().optional() }).strict();
+export const composedDraftSchema = draftSchema.extend({ definition: definitionSchema.safeExtend({ layout: reportLayoutSchema }) });
 const permissionSchema = z.object({ enabled: z.boolean() }).strict();
 const destinationSchema = z.object({ name: z.string().trim().min(1).max(80), chatId: z.string().min(1).max(100), enabled: z.boolean(), allowedUserIds: z.array(z.string()).max(200), ownerIds: z.array(z.string()).min(1).max(20), rules: z.array(z.object({ resource: z.string(), fields: z.array(z.string()).min(1).max(60) }).strict()).min(1).max(60) }).strict();
 @Injectable()
@@ -104,7 +105,7 @@ export class AutomationService {
             }
             catch { }
         }
-        const models = (await this.prisma.aiModel.findMany({ where: { enabled: true }, select: { id: true, name: true, allowedUserIds: true } })).filter(m => !(m.allowedUserIds as string[]).length || (m.allowedUserIds as string[]).includes(user.id)).map(({ id, name }) => ({ id, name }));
+        const models = (await this.prisma.aiModel.findMany({ where: { enabled: true }, select: { id: true, name: true, tools: true, allowedUserIds: true } })).filter(m => !(m.allowedUserIds as string[]).length || (m.allowedUserIds as string[]).includes(user.id)).map(({ id, name, tools }) => ({ id, name, tools }));
         const groups = (await this.prisma.aiAutomationDestination.findMany({ where: { enabled: true }, orderBy: { name: 'asc' } })).filter(g => user.role === 'ROOT_ADMIN' || (g.allowedUserIds as string[]).includes(user.id));
         const b = await this.prisma.aiFeishuBinding.findUnique({ where: { userId: user.id } });
         const destinations = [...(b?.enabled && !b.revokedAt && b.configId === 'admin' ? [{ id: 'self', name: '本人机器人私聊', ownerIds: accounts.map(a => a.id), rules: [] }] : []), ...groups.map(g => ({ id: g.id, name: g.name, ownerIds: g.ownerIds, rules: g.rules }))];
@@ -123,7 +124,19 @@ export class AutomationService {
             if (common?.length)
                 menus.push({ resource: c.key, label: c.label, fields: c.fields.filter(f => common!.includes(f.key)).map(f => ({ key: f.key, label: f.label })) });
         }
-        return { accounts, models, destinations, menus, timezone: 'Asia/Shanghai', maxOwners: 20, defaults: { time: '09:00', overdueDays: 30 }, canAdmin: user.role === 'ROOT_ADMIN' };
+        const reportColumns = {
+            report: reportSectionSpecs({ kind: 'report', overdueDays: 30, steps: [] })[0].columns,
+            sample_payment: reportSectionSpecs({ kind: 'sample_payment', overdueDays: 30, steps: [] }).map(section => section.columns),
+            overdue: reportSectionSpecs({ kind: 'overdue', overdueDays: 30, steps: [] })[0].columns
+        };
+        const calculations = {
+            operations: ['count', 'sum', 'average', 'share'],
+            detectedSamples: 'samples + samplePopulation=detected，需要完整的检测输入判定字段授权',
+            share: '占比引用本分区的计数或求和指标，分母为筛选后、排名截取前的全部匹配记录',
+            grouping: '默认分账号，accountGrouping=combined 将所选账号合并',
+            periods: ['yesterday', 'previous_week', 'previous_month', 'current（所有步骤均不使用日期时）']
+        };
+        return { accounts, models, destinations, menus, reportColumns, calculations, timezone: 'Asia/Shanghai', maxOwners: 20, defaults: { time: '09:00', overdueDays: 30 }, canAdmin: user.role === 'ROOT_ADMIN' };
     }
     async task(user: CurrentUser, id: string) {
         user = await this.assertManage(user);
@@ -133,6 +146,27 @@ export class AutomationService {
         return t;
     }
     async list(user: CurrentUser, scopeIds?: string[]) { user = await this.assertManage(user); const rows = await this.prisma.aiAutomationTask.findMany({ where: { deletedAt: null, ...(user.role === 'ROOT_ADMIN' ? {} : { creatorId: user.id }) }, orderBy: { createdAt: 'desc' }, take: 200 }); return { items: scopeIds ? rows.filter(t => (t.definition as unknown as Definition).ownerIds.every(id => scopeIds.includes(id))) : rows }; }
+    async startCompositionTurn(user: CurrentUser, conversationId: string, scopeIds: string[], taskId?: string) {
+        user = await this.assertManage(user);
+        const task = taskId ? await this.task(user, taskId) : undefined;
+        const latest = await this.prisma.aiAutomationDraft.findFirst({
+            where: { actorId: user.id, conversationId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+        });
+        if (latest && (latest.taskId || undefined) !== taskId)
+            throw new ConflictException('任务已切换，请重新开启对话');
+        if (latest?.status === 'CONFIRMED')
+            throw new ConflictException('本次草稿已确认，请从定时任务列表发起修改');
+        const source = latest?.definition ?? task?.definition;
+        if (!source) return undefined;
+        const definition = definitionSchema.parse(source);
+        if (definition.ownerIds.some(id => !scopeIds.includes(id)))
+            throw new ForbiddenException('请选择原任务的数据账号后再修改');
+        await this.prisma.aiAutomationDraft.updateMany({
+            where: { actorId: user.id, conversationId, status: 'PENDING' }, data: { status: 'CANCELLED' }
+        });
+        return definition;
+    }
+
     async prepare(user: CurrentUser, input: unknown, conversationId?: string, scopeIds?: string[]) {
         user = await this.assertManage(user);
         const { definition: d, taskId } = draftSchema.parse(input);
@@ -145,8 +179,17 @@ export class AutomationService {
         const a = await this.validate(creator, d);
         if (!nextTimes(d.schedule, new Date()).length)
             throw new BadRequestException('任务时间已过去，请选择未来时间');
-        const row = await this.prisma.aiAutomationDraft.create({ data: { actorId: user.id, taskId, baseVersion: task?.version, conversationId, definition: json(d), authorityHash: a.hash, expiresAt: new Date(Date.now() + 15 * 60000) } });
-        await this.audit(user.id, 'AUTOMATION_DRAFT', { draftId: row.id, taskId, ownerIds: d.ownerIds });
+        const row = await this.prisma.$transaction(async tx => {
+            if (conversationId) {
+                await tx.$queryRaw `SELECT "id" FROM "AiConversation" WHERE "id"=${conversationId} FOR UPDATE`;
+                await tx.aiAutomationDraft.updateMany({
+                    where: { actorId: user.id, conversationId, status: 'PENDING' }, data: { status: 'CANCELLED' }
+                });
+            }
+            const draft = await tx.aiAutomationDraft.create({ data: { actorId: user.id, taskId, baseVersion: task?.version, conversationId, definition: json(d), authorityHash: a.hash, expiresAt: new Date(Date.now() + 15 * 60000) } });
+            await tx.aiAuditLog.create({ data: { actorId: user.id, action: 'AUTOMATION_DRAFT', detail: json({ draftId: draft.id, taskId, ownerIds: d.ownerIds }) } });
+            return draft;
+        });
         return this.publicDraft(user, row.id);
     }
     async publicDraft(user: CurrentUser, id: string) {
@@ -155,8 +198,8 @@ export class AutomationService {
             throw new NotFoundException('任务草稿不存在');
         const d = definitionSchema.parse(row.definition), t = row.taskId ? await this.task(user, row.taskId) : undefined;
         const auth = await this.validate(t ? await this.actor(t.creatorId) : user, d);
-        const result = { id: row.id, taskId: row.taskId, status: row.status, expiresAt: row.expiresAt, definition: d, accounts: auth.names, modelName: auth.model.name, destinations: auth.targets.map(t => ({ id: t.id, name: t.name })), requirements: auth.needed.map(r => ({ resource: r.resource, label: catalog.find(c => c.key === r.resource)?.label, fields: r.fields })), nextRuns: nextTimes(d.schedule, new Date()), timezone: 'Asia/Shanghai', warnings: ['群报告对目标群内成员可见。', '首次核对并启用后，任务将按计划自动执行。'] };
-        return { ...result, reviewText: reviewText(result) };
+        const result = { id: row.id, conversationId: row.conversationId, taskId: row.taskId, status: row.status, expiresAt: row.expiresAt, definition: d, accounts: auth.names, modelName: auth.model.name, destinations: auth.targets.map(t => ({ id: t.id, name: t.name })), requirements: auth.needed.map(r => ({ resource: r.resource, label: catalog.find(c => c.key === r.resource)?.label, fields: r.fields })), nextRuns: nextTimes(d.schedule, new Date()), timezone: 'Asia/Shanghai', warnings: ['群报告对目标群内成员可见。', '首次核对并启用后，任务将按计划自动执行。'] };
+        return { ...result, preview: layoutPreview(d), calculationRules: calculationRules(d), reviewText: reviewText(result) };
     }
     async conversationDrafts(user: CurrentUser, conversationId: string) {
         if (!await this.canManage(user))
@@ -175,6 +218,14 @@ export class AutomationService {
         user = await this.assertManage(user);
         return this.prisma.$transaction(async (tx) => {
             const scoped = transactionServices({ service: this }, this.prisma, tx, []).service;
+            const candidate = await tx.aiAutomationDraft.findFirst({ where: { id, actorId: user.id }, select: { conversationId: true, status: true } });
+            if (candidate?.conversationId && candidate.status === 'PENDING') {
+                const [conversation] = await tx.$queryRaw<{ processingUntil: Date | null }[]>`
+                    SELECT "processingUntil" FROM "AiConversation" WHERE "id"=${candidate.conversationId} FOR UPDATE
+                `;
+                if (conversation?.processingUntil && conversation.processingUntil > new Date())
+                    throw new ConflictException('AI 正在修改草稿，请等待新版本后再确认');
+            }
             await tx.$queryRaw `SELECT "id" FROM "AiAutomationDraft" WHERE "id"=${id} FOR UPDATE`;
             const draft = await tx.aiAutomationDraft.findFirst({ where: { id, actorId: user.id } });
             if (!draft)
@@ -204,10 +255,25 @@ export class AutomationService {
             return saved;
         }, { timeout: 60000 });
     }
-    async preview(user: CurrentUser, input: unknown) {
-        const d = definitionSchema.parse(input), a = await this.validate(user, d);
+    async previewDraft(user: CurrentUser, id: string) {
+        user = await this.assertManage(user);
+        const draft = await this.prisma.aiAutomationDraft.findFirst({ where: { id, actorId: user.id } });
+        if (!draft) throw new NotFoundException('任务草稿不存在');
+        if (draft.status !== 'PENDING' || draft.expiresAt <= new Date())
+            throw new ConflictException('草稿已失效，请使用最新草稿试算');
+        const task = draft.taskId ? await this.task(user, draft.taskId) : undefined;
+        const creator = task ? await this.actor(task.creatorId) : user;
+        if (task && task.creatorRole !== creator.role)
+            throw new ForbiddenException('任务创建者身份已变化');
+        const report = await this.preview(user, draft.definition, creator);
+        const current = await this.prisma.aiAutomationDraft.findFirst({ where: { id, actorId: user.id, status: 'PENDING', expiresAt: { gt: new Date() } }, select: { id: true } });
+        if (!current) throw new ConflictException('草稿已失效，请使用最新草稿试算');
+        return report;
+    }
+    async preview(user: CurrentUser, input: unknown, creator = user) {
+        const d = definitionSchema.parse(input), a = await this.validate(creator, d);
         const report = await this.reports.generate(a.user, d, new Date(), 'preview:' + randomUUID(), a.names);
-        if ((await this.validate(user, d)).hash !== a.hash)
+        if ((await this.validate(creator, d)).hash !== a.hash)
             throw new ForbiddenException('预览期间权限变化');
         await this.audit(user.id, 'AUTOMATION_PREVIEW', { ownerIds: d.ownerIds });
         return report;
@@ -303,6 +369,7 @@ export class AutomationService {
         return saved;
     }
     async narrate(user: CurrentUser, d: Definition, report: AutomationReport) {
+        if (d.layout?.summaryPosition === 'hidden') return report;
         try {
             const { model } = await this.validate(user, d), settings = await this.config.settings();
             await this.prisma.$transaction(async (tx) => { await tx.$executeRaw(Prisma.sql `SELECT pg_advisory_xact_lock(hashtextextended(${`ai-quota:${user.id}`},0))`); const day = new Date(beijingDate(new Date()) + 'T00:00:00+08:00'); if (await tx.aiAuditLog.count({ where: { actorId: user.id, action: 'CHAT_REQUEST', createdAt: { gte: day } } }) >= settings.dailyRequestLimit)

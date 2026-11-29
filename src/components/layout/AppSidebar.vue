@@ -92,6 +92,7 @@ const childIcons: Record<FrontendMenuPermission, Component> = {
   PREPAID_SETTLEMENTS: Switch,
   FINANCE_EXPENSES: TopRight,
   FINANCE_INCOME: BottomLeft,
+  FINANCE_CUSTOMER_SAMPLE_STATS: DataAnalysis,
   FINANCE_UNSETTLED: Wallet,
   FINANCE_MONTHLY_SETTLEMENT: Calendar,
   REPORTS: DocumentChecked,

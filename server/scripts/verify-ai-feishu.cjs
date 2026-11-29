@@ -15,13 +15,18 @@ async function main() {
   process.env.AI_API_KEY_SECRET = 'isolated-feishu-cipher-secret-at-least-32-bytes'
   const sql = execFileSync(resolve(root, 'server/node_modules/.bin/prisma'), ['migrate', 'diff', '--from-empty', '--to-schema-datamodel', resolve(root, 'server/prisma/schema.prisma'), '--script'], { env: process.env, encoding: 'utf8' })
   const migration = readFileSync(resolve(root, 'server/prisma/migrations/20261010010000_add_ai_feishu/migration.sql'), 'utf8')
+  const baseSql = sql.split(';')
+    .filter(statement => !statement.includes('"AiFeishu') && !statement.includes('"LabSampleFeishu'))
+    .join(';')
+    .replace(/^\s*"reviewChannel" TEXT,\n/m, '\n')
+  const approvalMigration = readFileSync(resolve(root, 'server/prisma/migrations/20261129190000_sample_feishu_approvals/migration.sql'), 'utf8')
   assert(!/\bDROP\b|\bALTER TABLE\b|\bUPDATE\b|\bDELETE FROM\b/.test(migration))
   const db = await PGlite.create()
   let socket, app, worker, prisma
   let passed = 0
   const check = async (name, fn) => { await fn(); passed++; console.log(`PASS ${name}`) }
   try {
-    await db.exec(sql.split(';').filter(s => !s.includes('"AiFeishu')).join(';'))
+    await db.exec(baseSql)
     await db.exec(migration)
     await db.exec(`INSERT INTO "User" ("id", "account", "username", "passwordHash", "role", "updatedAt") VALUES ('legacy-root', 'legacy-root', '旧管理员', 'fixture', 'ROOT_ADMIN', CURRENT_TIMESTAMP);
       INSERT INTO "AiFeishuConfig" ("id", "appId", "appSecretCipher", "publicSiteUrl", "enabled", "revision", "updatedAt") VALUES ('global', 'legacy-app', 'legacy-ciphertext', 'https://ys.ysjc.art', FALSE, 7, CURRENT_TIMESTAMP);
@@ -30,6 +35,7 @@ async function main() {
     await db.exec(splitMigration)
     await db.exec(`INSERT INTO "AiFeishuSession" ("id", "configId", "appId", "tenantKey", "openId", "chatId", "bindingId", "ownerId", "revision", "updatedAt") VALUES ('legacy-session', 'admin', 'legacy-app', 'legacy-tenant', 'legacy-operator', 'legacy-chat', 'legacy-binding', 'a', 9, CURRENT_TIMESTAMP);`)
     await db.exec(readFileSync(resolve(root, 'server/prisma/migrations/20261011020000_add_feishu_owner_scope/migration.sql'), 'utf8'))
+    await db.exec(approvalMigration)
     socket = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 55442 })
     await socket.start()
     const { NestFactory } = require('@nestjs/core')
@@ -79,6 +85,7 @@ async function main() {
     const adminPeer = { ...peer, configId: 'admin', appId: 'test-admin-app' }
     await check('default off, root-only management and encrypted masked secret', async () => {
       assert.equal((await service.getConfig(rootUser, 'frontend')).enabled, false)
+      assert.equal((await service.getConfig(rootUser, 'admin')).sampleApprovalsEnabled, false)
       await assert.rejects(() => service.getConfig(a, 'frontend'))
       await assert.rejects(() => service.saveConfig(a, 'frontend', {}))
       await assert.rejects(() => service.saveConfig(rootUser, 'frontend', { appId: 'test-app', appSecret: 'fixture-secret', publicSiteUrl: 'http://localhost:5173', enabled: true }))
@@ -99,7 +106,7 @@ async function main() {
       for (const scenario of ['front-only', 'mixed', 'empty']) {
         const legacy = await PGlite.create()
         try {
-          await legacy.exec(sql.split(';').filter(s => !s.includes('"AiFeishu')).join(';'))
+          await legacy.exec(baseSql)
           await legacy.exec(migration)
           await legacy.exec(`INSERT INTO "User" ("id", "account", "username", "passwordHash", "role", "updatedAt") VALUES ('migration-front', 'migration-front', '保留的业务账号', 'fixture', 'FRONTEND_USER', CURRENT_TIMESTAMP), ('migration-admin', 'migration-admin', '旧管理员', 'fixture', 'ROOT_ADMIN', CURRENT_TIMESTAMP);`)
           if (scenario !== 'empty') {

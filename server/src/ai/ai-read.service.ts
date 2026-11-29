@@ -15,7 +15,7 @@ export interface AiReadContext { user: CurrentUser; ownerId: string; ownerIds?:s
 type Row = Record<string, any>
 export interface AiDetailPage { resource:Resource; range:import('./ai-query').AiQueryScope; totalRecords:number; rows:Row[]; pageSize:number; returned:number; hasMore:boolean; truncated:boolean; nextCursor:string|null; scope:string; notes:string[]; accounts?:Row[] }
 export interface AiSummary { resource:Resource; range:import('./ai-query').AiQueryScope; totalRecords:number; complete:true; totals:Record<string,{label:string;value:string|number;validValues:number}>; sampleCounts?:Record<string,number>; scope:string; notes:string[]; accounts?:Row[] }
-const monetaryFields: Partial<Record<Resource,string[]>> = {
+export const monetaryFields: Partial<Record<Resource,string[]>> = {
   samples:['inputs.price'], expenses:['amount'], employees:['baseSalary','attendanceBonus'], commissions:['amount'], bonuses:['amount'],
   payroll:['baseSalary','attendanceBonus','commissionAmount','bonusAmount','adjustmentAmount','payableAmount'], payrollAdjustments:['amount'],
   prepaidRecharges:['paidAmount','giftAmount','totalAmount','remainingAmount'], prepaidCustomers:['remainingAmount'], prepaidConsumptions:['amount'], prepaidSettlements:['netAmount'],
