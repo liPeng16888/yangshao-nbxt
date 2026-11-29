@@ -7,6 +7,98 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model AiAutomationPermission {
+  userId String @id
+  enabled Boolean @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+model AiAutomationDestination {
+  id String @id @default(uuid())
+  name String
+  chatId String @unique
+  appId String
+  allowedUserIds Json
+  ownerIds Json
+  rules Json
+  enabled Boolean @default(true)
+  revision Int @default(1)
+  updatedAt DateTime @updatedAt
+}
+
+model AiAutomationTask {
+  id String @id @default(uuid())
+  creatorId String
+  creatorRole String
+  name String
+  definition Json
+  version Int @default(1)
+  status String @default("ACTIVE")
+  nextRunAt DateTime?
+  lastError String?
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  runs AiAutomationRun[]
+  @@index([status, nextRunAt])
+  @@index([creatorId, deletedAt])
+}
+
+model AiAutomationDraft {
+  id String @id @default(uuid())
+  actorId String
+  conversationId String?
+  taskId String?
+  baseVersion Int?
+  definition Json
+  authorityHash String
+  status String @default("PENDING")
+  confirmedTaskId String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([actorId, conversationId, status])
+}
+
+model AiAutomationRun {
+  id String @id @default(uuid())
+  taskId String
+  task AiAutomationTask @relation(fields:[taskId], references:[id], onDelete:Restrict)
+  taskVersion Int
+  scheduledFor DateTime
+  runKey String @unique
+  definition Json
+  status String @default("PENDING")
+  authorityHash String?
+  reportCipher String?
+  expiresAt DateTime?
+  error String?
+  leaseToken String?
+  leaseUntil DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deliveries AiAutomationDelivery[]
+  @@index([status, leaseUntil])
+  @@index([taskId, scheduledFor])
+}
+
+model AiAutomationDelivery {
+  id String @id @default(uuid())
+  runId String
+  run AiAutomationRun @relation(fields:[runId], references:[id], onDelete:Restrict)
+  destinationId String
+  chatId String
+  appId String
+  status String @default("PENDING")
+  attempts Int @default(0)
+  nextAttemptAt DateTime @default(now())
+  sendingAt DateTime?
+  messageId String?
+  error String?
+  updatedAt DateTime @updatedAt
+  @@unique([runId, destinationId])
+  @@index([status, nextAttemptAt])
+}
+
 // AI has no database credentials of its own. Business access is enforced by AiService.
 model AiFeishuConfig {
   id              String   @id
@@ -870,6 +962,7 @@ model MonthlyCustomerRemark {
 model SharedPrepaidMember {
   id            String   @id @default(uuid())
   phone         String   @unique
+  customerName  String?  @db.VarChar(100)
   cachedBalance Decimal  @default(0) @db.Decimal(14, 2)
   version       Int      @default(1)
   createdById   String

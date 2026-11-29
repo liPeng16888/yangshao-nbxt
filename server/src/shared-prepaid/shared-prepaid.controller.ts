@@ -34,6 +34,7 @@ import {
   SharedPrepaidIdempotencyHeadersDto,
   SharedPrepaidMemberDetailQueryDto,
   SharedPrepaidMemberQueryDto,
+  SharedPrepaidRechargeMemberQueryDto,
   SharedPrepaidRechargeQueryDto,
   SharedPrepaidSettlementIdParamsDto,
   SharedPrepaidSettlementPaymentDto,
@@ -147,10 +148,22 @@ export class SharedPrepaidController {
     return this.queryService.listMembers(query)
   }
 
+  @Get('lab-members')
+  @FrontendPermission('DATA_MAIN')
+  listLabMembers(@Query() query: SharedPrepaidMemberQueryDto) {
+    return this.queryService.listLabMembers(query)
+  }
+
+  @Get('recharge-members')
+  @FrontendPermission('PREPAID_RECHARGE')
+  listRechargeMembers(@Query() query: SharedPrepaidRechargeMemberQueryDto) {
+    return this.queryService.listRechargeMembers(query)
+  }
+
   @Get('lab-members/lookup')
   @FrontendPermission('DATA_MAIN')
-  lookupLabMember(@Query('phone') phone: string) {
-    return this.queryService.getLabMemberByPhone(phone)
+  lookupLabMember(@Query('phone') phone: string, @CurrentUserInfo() user: CurrentUser) {
+    return this.queryService.getLabMemberByPhone(phone, user.dataOwnerId)
   }
 
   @Get('members/lookup')

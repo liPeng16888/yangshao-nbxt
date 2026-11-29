@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import SampleRetestBand from './SampleRetestBand.vue'
 import { defaultLabParameters, labSheetColumns } from '@/constants/labSheetTemplate'
 import { calculateSampleResults } from '@/utils/formulaEngine'
-import type { SampleBlock, SampleRetest } from '@/types/labSheet'
+import { sampleRetestInputFields, type SampleBlock, type SampleRetest } from '@/types/labSheet'
 
 function makeParent(overrides: Partial<SampleBlock> = {}): SampleBlock {
   const inputs: SampleBlock['inputs'] = {
@@ -72,14 +72,14 @@ describe('SampleRetestBand', () => {
     vi.restoreAllMocks()
   })
 
-  it('uses the shared 23-column layout with enabled input above its frozen result', () => {
+  it('uses the shared 23-column layout with all retest inputs above their frozen results', () => {
     const wrapper = mount(SampleRetestBand, {
       props: { parent: makeParent(), retest: makeRetest() }
     })
 
     const inputFields = wrapper.findAll('input[data-retest-field]').map((input) => input.attributes('data-retest-field'))
-    expect(inputFields).toEqual(['ironRaw', 'calciumRaw', 'magnesiumRaw'])
-    expect(wrapper.find('input[data-retest-field="siliconRaw"]').exists()).toBe(false)
+    expect(inputFields.sort()).toEqual([...sampleRetestInputFields].sort())
+    expect(wrapper.get('input[data-retest-field="siliconRaw"]').attributes('disabled')).toBeUndefined()
 
     const ironCell = wrapper.get('[data-retest-column="C"]')
     expect(ironCell.get('.sample-retest-band__input').attributes('data-retest-field')).toBe('ironRaw')
@@ -142,9 +142,12 @@ describe('SampleRetestBand', () => {
     expect(wrapper.text()).not.toMatch(/差值|偏差|合格/)
   })
 
-  it('emits parsed updates and an exact field commit from the original value', async () => {
+  it('emits parsed updates and commits iron when the parent only selects aluminum', async () => {
     const wrapper = mount(SampleRetestBand, {
-      props: { parent: makeParent(), retest: makeRetest() }
+      props: {
+        parent: makeParent({ inputs: { sequence: '001', elementNote: '铝' } }),
+        retest: makeRetest()
+      }
     })
     const input = wrapper.get('input[data-retest-field="ironRaw"]')
 

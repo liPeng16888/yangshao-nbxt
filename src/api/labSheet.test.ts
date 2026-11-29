@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultLabParameters } from '@/constants/labSheetTemplate'
 
-const requestMock = vi.hoisted(() => ({ put: vi.fn(), post: vi.fn(), delete: vi.fn(), patch: vi.fn() }))
+const requestMock = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn(), patch: vi.fn() }))
 
 vi.mock('@/utils/request', () => ({
   default: requestMock,
@@ -15,6 +15,7 @@ import {
   deleteSampleRetest,
   getMockCompletedSampleAccess,
   saveSampleRetest,
+  searchLabCustomerHistory,
   voidSampleRetest
 } from './labSheet'
 import type { LabSheetRealtimeEvent } from './labSheet'
@@ -33,6 +34,7 @@ function createMemoryStorage(): Storage {
 
 describe('lab sheet segmented parameter API', () => {
   beforeEach(() => {
+    requestMock.get.mockReset().mockResolvedValue([])
     requestMock.put.mockReset()
     requestMock.put.mockResolvedValue({})
     requestMock.post.mockReset()
@@ -56,8 +58,20 @@ describe('lab sheet segmented parameter API', () => {
         groupId: 'completed-data-group', grantVersion: 1,
         expiresAt: Date.now() + 60_000,
         token: 'completed-data-grant', features: ['COMPLETED_SAMPLE_DATA']
+      },
+      'history-group': {
+        groupId: 'history-group', grantVersion: 1, expiresAt: Date.now() + 60_000,
+        token: 'history-grant', features: ['HISTORICAL_DATES']
       }
     }))
+  })
+
+  it('passes the role, keyword and historical access grant for customer suggestions', async () => {
+    await searchLabCustomerHistory('payer', '8319')
+    expect(requestMock.get).toHaveBeenCalledWith('/lab-sheets/customer-history', {
+      params: { role: 'payer', keyword: '8319' },
+      headers: { 'X-YS-Historical-Access-Grant': 'history-grant' }
+    })
   })
 
   it('exports the retests-changed realtime event consumed by the store', () => {

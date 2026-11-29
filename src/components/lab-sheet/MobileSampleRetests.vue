@@ -116,9 +116,9 @@
                 :aria-labelledby="retestTabId(retest.id, group.key)"
                 :data-mobile-retest-panel="group.key"
               >
-                <div v-if="visibleFields(group).length" class="mobile-retest-card__fields">
+                <div class="mobile-retest-card__fields">
                   <label
-                    v-for="field in visibleFields(group)"
+                    v-for="field in group.fields"
                     :key="field.key"
                     class="mobile-retest-field"
                     :data-retest-field-card="field.key"
@@ -138,9 +138,9 @@
                     />
                   </label>
                 </div>
-                <div v-if="visibleResults(group).length" class="mobile-retest-results">
+                <div class="mobile-retest-results">
                   <div
-                    v-for="result in visibleResults(group)"
+                    v-for="result in group.results"
                     :key="`${result.source}-${result.key}`"
                     class="mobile-retest-result"
                     :data-retest-result-card="result.key"
@@ -151,9 +151,6 @@
                     </output>
                   </div>
                 </div>
-                <p v-if="!visibleFields(group).length && !visibleResults(group).length" class="mobile-retest-calculation__empty">
-                  当前样品未选择此类化验元素
-                </p>
               </div>
             </template>
           </div>
@@ -174,16 +171,10 @@ import type {
 import { formatFormulaValue, parseNumericInput } from '@/utils/formulaEngine'
 import {
   mobileCalculationGroups,
-  type MobileCalculationGroup,
   type MobileCalculationResultField,
   type MobileCalculationTabKey
 } from '@/utils/mobileLabCalculation'
-import {
-  enabledRetestFields,
-  hasRetestInput,
-  isRetestColumnEnabled,
-  retestGridColumns
-} from '@/utils/sampleRetest'
+import { hasRetestInput } from '@/utils/sampleRetest'
 
 defineOptions({ name: 'MobileSampleRetests' })
 
@@ -210,7 +201,6 @@ const activeCalculationTabByRetest = ref(new Map<string, MobileCalculationTabKey
 const focusedValues = new Map<string, unknown>()
 const numericInputDrafts = ref(new Map<string, string>())
 const sortedRetests = computed(() => [...props.parent.retests].sort((left, right) => left.sequence - right.sequence))
-const enabledInputFields = computed(() => new Set(enabledRetestFields(props.parent.inputs.elementNote || '')))
 
 function toggleCollection() {
   expanded.value = !expanded.value
@@ -224,15 +214,8 @@ function isRetestExpanded(retestId: string) {
   return expandedRetestId.value === retestId
 }
 
-function firstAvailableTab() {
-  return mobileCalculationGroups.find((group) => visibleFields(group).length)?.key || 'metal'
-}
-
 function openRetest(retestId: string) {
   expandedRetestId.value = retestId
-  if (!activeCalculationTabByRetest.value.has(retestId)) {
-    selectCalculationTab(retestId, firstAvailableTab())
-  }
 }
 
 function toggleRetest(retestId: string) {
@@ -264,18 +247,6 @@ function retestTabId(retestId: string, tab: MobileCalculationTabKey) {
 
 function retestPanelId(retestId: string, tab: MobileCalculationTabKey) {
   return `mobile-retest-panel-${retestId}-${tab}`
-}
-
-function visibleFields(group: MobileCalculationGroup) {
-  return group.fields.filter((field) => enabledInputFields.value.has(field.key))
-}
-
-function visibleResults(group: MobileCalculationGroup) {
-  return group.results.filter((result) => {
-    if (result.source === 'input') return enabledInputFields.value.has(result.key)
-    const column = retestGridColumns.find((candidate) => candidate.resultField === result.key)
-    return Boolean(column && isRetestColumnEnabled(props.parent.inputs.elementNote || '', column))
-  })
 }
 
 function isSensitiveHidden(retest: SampleRetest) {
@@ -699,16 +670,6 @@ onBeforeUnmount(() => {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
-}
-
-.mobile-retest-calculation__empty {
-  margin: 0;
-  padding: 8px;
-  color: #8293a6;
-  background: var(--ui-surface-subtle);
-  border-radius: 8px;
-  font-size: 12px;
-  text-align: center;
 }
 
 .mobile-retest-card__sensitive-lock {

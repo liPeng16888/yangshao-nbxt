@@ -528,7 +528,7 @@ describe('shared prepaid realtime refresh', () => {
     ]
     const store = useSharedPrepaidStore()
     store.setRechargeDraft({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000,
       giftAmount: 100, isOpeningBalance: false, remark: 'lost response'
     })
     store.setSettlementSelection(['payable-1'])
@@ -604,12 +604,12 @@ describe('shared prepaid realtime refresh', () => {
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000042')
     const store = useSharedPrepaidStore()
     const first = {
-      phone: '138 0000-0000', rechargeDate: '2026-08-12', paidAmount: '1000.0',
+      phone: '138 0000-0000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: '1000.0',
       giftAmount: 100, isOpeningBalance: false, remark: '  同一笔充值  '
     }
     const equivalent = {
       remark: '同一笔充值', isOpeningBalance: false, giftAmount: '100.00',
-      paidAmount: 1000, rechargeDate: '2026-08-12', phone: '13800000000'
+      paidAmount: 1000, rechargeDate: '2026-08-12', phone: '13800000000', customerName: '测试客户'
     }
 
     await expect(store.createRecharge(first)).rejects.toBe(lostResponse)
@@ -631,7 +631,7 @@ describe('shared prepaid realtime refresh', () => {
     const store = useSharedPrepaidStore()
 
     await expect(store.createRecharge({
-      phone, rechargeDate: '2026-08-12', paidAmount: 1000,
+      phone, customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000,
       giftAmount: 100, isOpeningBalance: false, remark: ''
     })).rejects.toThrow('会员手机号必须为中国大陆 11 位手机号')
 
@@ -649,7 +649,7 @@ describe('shared prepaid realtime refresh', () => {
     ))
 
     const rechargeDraft = {
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000,
       giftAmount: 100, isOpeningBalance: false, remark: 'account-scoped retry'
     }
     const paymentDraft = {
@@ -890,7 +890,7 @@ describe('shared prepaid realtime refresh', () => {
     apiMocks.createPrepaidRecharge.mockRejectedValue(conflict)
     const store = useSharedPrepaidStore()
     store.setRechargeDraft({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000,
       giftAmount: 100, isOpeningBalance: false, remark: '待重试'
     })
 
@@ -1196,7 +1196,7 @@ describe('shared prepaid realtime refresh', () => {
     }
     store.selectedSettlement = settlementRowFixture('account-a-settlement') as never
     store.setRechargeDraft({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 100,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 100,
       giftAmount: 0, isOpeningBalance: false, remark: '账号 A 充值草稿'
     })
     store.setSettlementSelection([selectedPayable.id])
@@ -1230,7 +1230,7 @@ describe('shared prepaid realtime refresh', () => {
     expect(store.settlementSelection).toEqual([])
     expect(store.selectedSettlementPayableRows).toEqual([])
     expect(store.rechargeDraft).toEqual({
-      phone: '', rechargeDate: '', paidAmount: '', giftAmount: '', isOpeningBalance: false, remark: ''
+      phone: '', customerName: '', rechargeDate: '', paidAmount: '', giftAmount: '', isOpeningBalance: false, remark: ''
     })
     expect(store.getSettlementPaymentDraft('account-a-settlement')).toEqual({ actualTransferredAt: '' })
     expect(store.dirtyByPage).toEqual({ recharges: false, members: false, consumptions: false, settlements: false })

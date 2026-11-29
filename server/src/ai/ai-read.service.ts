@@ -31,6 +31,11 @@ export class AiReadService {
 
   query(context:AiReadContext,resource:Resource,date?:string,keyword='',options:AiQueryOptions={}) { return this.read(context,resource,date,keyword,options,false) as Promise<AiDetailPage> }
   summarize(context:AiReadContext,resource:Resource,date?:string,keyword='',options:AiQueryOptions={}) { return this.read(context,resource,date,keyword,options,true) as Promise<AiSummary> }
+  // Server-owned reducers receive only the same field-projected rows as ordinary AI reads.
+  // The result is usable only after the entire snapshot and final authorization check succeed.
+  aggregate(context:AiReadContext,resource:Resource,options:AiQueryOptions,fields:string[],consume:(row:Row,ownerId:string)=>void) {
+    return this.read(context,resource,undefined,'',options,true,{fields,consume})
+  }
   async continueQuery(context:AiReadContext,resource?:Resource) {
     const previous=await this.prisma.aiAuditLog.findFirst({where:{actorId:context.user.id,ownerId:context.ownerId,action:'READ',...(resource?{resource}:{}),detail:{path:['conversationId'],equals:context.conversationId}},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{detail:true}})
     const detail=previous?.detail as {query?:unknown;nextCursor?:string|null;ownerIds?:string[]}|undefined
@@ -60,7 +65,7 @@ export class AiReadService {
     return {user,fields,authorization,owners,profiles,revision:settings.revision}
   }
 
-  private async read(context:AiReadContext,resource:Resource,date:string|undefined,keyword:string,options:AiQueryOptions,summary:boolean) {
+  private async read(context:AiReadContext,resource:Resource,date:string|undefined,keyword:string,options:AiQueryOptions,summary:boolean,aggregate?:{fields:string[];consume:(row:Row,ownerId:string)=>void}) {
     if(summary&&options.cursor)throw new AiQueryInputError('全量统计不能使用明细翻页标记')
     if(typeof keyword!=='string'||keyword.length>100) throw new AiQueryInputError('查询关键词最多 100 个字符')
     keyword=keyword.trim()
@@ -71,6 +76,7 @@ export class AiReadService {
       // Existing report services also use this snapshot, not independent live reads.
       const db=(scoped.data as unknown as {prisma:PrismaService}).prisma
       const auth=await this.authorization(context,resource,db,scoped.access)
+      if(aggregate?.fields.some(field=>!auth.fields.includes(field)))throw new ForbiddenException('自动化需要的读取字段未获完整授权')
       const signature=JSON.stringify({actor:auth.user.id,owners:auth.owners,conversation:context.conversationId,resource,range,keyword,fields:auth.fields,authorization:auth.authorization,revision:auth.revision})
       const scopeHash=createHash('sha256').update(signature).digest('hex')
       const cursor=decodePageCursor(options.cursor,scopeHash), offset=cursor?.offset||0
@@ -107,6 +113,7 @@ export class AiReadService {
           digest.update(JSON.stringify(safe)+'\n')
           const shared=auth.owners.length>1&&resource==='prepaidSettlements'
           const duplicate=shared&&sharedRecords.has(row.id)
+          if(!duplicate)aggregate?.consume(safe,ownerId)
           if(shared)sharedRecords.add(row.id)
           if(!duplicate){if(!summary&&totalRecords>=offset&&rows.length<AI_PAGE_SIZE) rows.push(safe);totalRecords++}
           account.totalRecords++

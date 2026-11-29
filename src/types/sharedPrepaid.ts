@@ -41,6 +41,7 @@ export interface PrepaidOwnerCompositionRow {
 export interface PrepaidMemberRow {
   id: string
   phone: string
+  customerName?: string | null
   paidTotal: number
   giftTotal: number
   consumedTotal: number
@@ -53,10 +54,20 @@ export interface PrepaidMemberRow {
   updatedAt: string
 }
 
-export interface PrepaidLabMemberLookupRow {
+export interface PrepaidLabMemberOption {
   id: string
   phone: string
+}
+
+export interface PrepaidRechargeMemberOption extends PrepaidLabMemberOption {
+  customerName: string | null
+}
+
+export interface PrepaidLabMemberLookupRow extends PrepaidLabMemberOption {
+  customerName?: string | null
   currentBalance: number
+  availableBalance?: number
+  canOverdraw?: boolean
 }
 
 export interface PrepaidRechargeBaseRow {
@@ -83,6 +94,7 @@ export interface PrepaidRechargeBaseRow {
 
 export interface PrepaidRechargeRow extends PrepaidRechargeBaseRow {
   phone: string
+  customerName?: string | null
 }
 
 // The member-detail endpoint already scopes recharges to one member and omits phone.
@@ -143,6 +155,7 @@ export interface PrepaidConsumptionRow {
   sampleCountSnapshot: number
   elementsSnapshot: unknown
   phoneSnapshot: string
+  customerName?: string | null
   sheetDate: string
   active: boolean
   reversalOfId: string | null
@@ -266,6 +279,7 @@ export interface PrepaidSettlementPayableConsumptionRow {
   id: string
   memberId: string
   phoneSnapshot: string
+  customerName?: string | null
   sampleNumberSnapshot: string | null
   sampleCountSnapshot: number
   elementsSnapshot: unknown
@@ -381,6 +395,10 @@ export interface PrepaidMemberQuery {
   phone?: string
 }
 
+export interface PrepaidRechargeMemberQuery extends PrepaidMemberQuery {
+  customerName?: string
+}
+
 export interface PrepaidMemberDetailQuery {
   historyPageSize?: number
   rechargePage?: number
@@ -427,6 +445,7 @@ export interface PrepaidSettlementQuery {
 
 export interface CreatePrepaidRechargePayload {
   phone: string
+  customerName: string
   rechargeDate: string
   paidAmount: string | number
   giftAmount: string | number

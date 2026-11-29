@@ -35,6 +35,7 @@ async function main() {
     await db.exec(readFileSync(resolve(root,'server/prisma/migrations/20261011010000_split_ai_feishu_bots/migration.sql'),'utf8'))
     await db.exec(readFileSync(resolve(root,'server/prisma/migrations/20261011020000_add_feishu_owner_scope/migration.sql'),'utf8'))
     await db.exec(entryMigration)
+    await db.exec(readFileSync(resolve(root,'server/prisma/migrations/20261012000000_ai_automations/migration.sql'),'utf8'))
     socket = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 55439 })
     await socket.start()
     const { NestFactory } = require('@nestjs/core')
@@ -57,6 +58,9 @@ async function main() {
     const feishuWorker = app.get(FeishuRuntime)
     feishuWorker.onApplicationBootstrap = () => {}
     feishuWorker.beforeApplicationShutdown = async () => {}
+    const {AutomationRuntime}=require('../dist/src/ai/automation/automation.runtime.js')
+    app.get(AutomationRuntime).onApplicationBootstrap=()=>{}
+    app.get(AutomationRuntime).beforeApplicationShutdown=async()=>{}
     await app.init()
     prisma = app.get(PrismaService)
     const ai = app.get(AiService), business = app.get(AiBusinessService), config = app.get(AiConfigService), access = app.get(AiAccessService)

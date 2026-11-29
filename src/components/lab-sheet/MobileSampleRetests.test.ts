@@ -141,7 +141,7 @@ describe('MobileSampleRetests', () => {
     expect(wrapper.find('[data-mobile-retest-panel="water"] [data-retest-result-card="bottleDensity"]').exists()).toBe(true)
   })
 
-  it('uses only the shared parent-element mapping and shows frozen results without comparison text', async () => {
+  it('shows inputs and frozen results outside the parent element selection', async () => {
     const retest = makeRetest(1, {
       inputs: { ironRaw: 1, siliconRaw: 2, calciumRaw: 3, magnesiumRaw: 4 },
       results: {
@@ -152,17 +152,19 @@ describe('MobileSampleRetests', () => {
         magnesium: 2.22
       }
     })
-    const wrapper = mountRetests(makeParent([retest]))
+    const wrapper = mountRetests(makeParent([retest], {
+      inputs: { sequence: '001', elementNote: '铝' }
+    }))
     await expandRetest(wrapper, 'retest-1')
 
-    expect(wrapper.findAll('input[data-retest-field]').map((input) => input.attributes('data-retest-field'))).toEqual(['ironRaw'])
-    expect(wrapper.find('input[data-retest-field="siliconRaw"]').exists()).toBe(false)
+    expect(wrapper.get('input[data-retest-field="ironRaw"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('input[data-retest-field="siliconRaw"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.get('[data-retest-result-card="iron"] output').text()).toBe('27.94')
     await wrapper.get('[role="tab"][aria-controls="mobile-retest-panel-retest-1-otherElements"]').trigger('click')
     expect(wrapper.findAll('input[data-retest-field]').map((input) => input.attributes('data-retest-field'))).toEqual([
-      'calciumRaw',
-      'magnesiumRaw'
+      'sulfur', 'calciumRaw', 'magnesiumRaw', 'carbon', 'titaniumRaw'
     ])
+    expect(wrapper.get('[data-retest-result-card="calcium"] output').text()).toBe('3.45')
     expect(wrapper.text()).toContain('参数快照')
     expect(wrapper.text()).toContain('创建时间')
     expect(wrapper.text()).not.toMatch(/差值|偏差|合格/)
@@ -193,7 +195,7 @@ describe('MobileSampleRetests', () => {
     expect(wrapper.get('[data-retest-result-card="aluminumSiliconRatio"] output').text()).toBe('0.00')
   })
 
-  it('shows shared output-only formula results for the selected parent element', async () => {
+  it('shows output-only formulas even when the parent selects only aluminum', async () => {
     const retest = makeRetest(1, {
       inputs: { ironRaw: 1, siliconRaw: 2, aluminumRaw: 3 },
       results: {
@@ -203,7 +205,7 @@ describe('MobileSampleRetests', () => {
       }
     })
     const wrapper = mountRetests(makeParent([retest], {
-      inputs: { sequence: '001', elementNote: '铝硅比' }
+      inputs: { sequence: '001', elementNote: '铝' }
     }))
     await expandRetest(wrapper, 'retest-1')
 

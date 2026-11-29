@@ -23,29 +23,26 @@
       v-for="column in retestGridColumns"
       :key="column.key"
       class="sample-retest-band__cell"
-      :class="{ 'is-enabled': isColumnEnabled(column) }"
       style="box-sizing: border-box; height: 100%; min-height: 0"
       :data-retest-column="column.key"
     >
-      <template v-if="isColumnEnabled(column)">
-        <input
-          v-if="column.inputField"
-          class="sample-retest-band__input"
-          type="text"
-          inputmode="decimal"
-          :value="formatInputValue(retest.inputs[column.inputField])"
-          :disabled="locked"
-          :data-retest-field="column.inputField"
-          :aria-label="`复样${retest.sequence}${column.label}检测输入`"
-          @focus="handleFocus(column.inputField)"
-          @input="handleInput(column.inputField, $event)"
-          @blur="handleBlur(column.inputField, $event)"
-        />
-        <span v-else class="sample-retest-band__input" aria-hidden="true"></span>
-        <output class="sample-retest-band__result" :aria-label="`复样${retest.sequence}${column.label}计算结果`">
-          {{ formatResult(column.resultField) }}
-        </output>
-      </template>
+      <input
+        v-if="column.inputField"
+        class="sample-retest-band__input"
+        type="text"
+        inputmode="decimal"
+        :value="formatInputValue(retest.inputs[column.inputField])"
+        :disabled="locked"
+        :data-retest-field="column.inputField"
+        :aria-label="`复样${retest.sequence}${column.label}检测输入`"
+        @focus="handleFocus(column.inputField)"
+        @input="handleInput(column.inputField, $event)"
+        @blur="handleBlur(column.inputField, $event)"
+      />
+      <span v-else class="sample-retest-band__input" aria-hidden="true"></span>
+      <output class="sample-retest-band__result" :aria-label="`复样${retest.sequence}${column.label}计算结果`">
+        {{ formatResult(column.resultField) }}
+      </output>
     </div>
   </section>
 </template>
@@ -55,7 +52,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { labSheetColumns } from '@/constants/labSheetTemplate'
 import type { SampleBlock, SampleRetest, SampleRetestInput, SampleRetestInputField } from '@/types/labSheet'
 import { formatFormulaValue, parseNumericInput } from '@/utils/formulaEngine'
-import { isRetestColumnEnabled, retestGridColumns, type RetestGridColumn } from '@/utils/sampleRetest'
+import { retestGridColumns, type RetestGridColumn } from '@/utils/sampleRetest'
 
 defineOptions({ name: 'SampleRetestBand' })
 
@@ -86,10 +83,6 @@ const locked = computed(() => Boolean(
   props.retest.status === 'VOID' ||
   sensitiveHidden.value
 ))
-
-function isColumnEnabled(column: RetestGridColumn) {
-  return isRetestColumnEnabled(props.parent.inputs.elementNote || '', column)
-}
 
 function formatInputValue(value: number | null | undefined) {
   if (sensitiveHidden.value) return ''
@@ -186,10 +179,6 @@ watch(
 .sample-retest-band__cell {
   display: grid;
   grid-template-rows: repeat(2, minmax(0, 1fr));
-  background: #f4f7fb;
-}
-
-.sample-retest-band__cell.is-enabled {
   background: #ffffff;
 }
 
@@ -244,8 +233,7 @@ input.sample-retest-band__input {
 .sample-retest-band.is-locked {
   background: var(--ui-surface-subtle);
 
-  .sample-retest-band__cell,
-  .sample-retest-band__cell.is-enabled {
+  .sample-retest-band__cell {
     color: var(--ui-text-muted);
     background: var(--ui-surface-subtle);
   }

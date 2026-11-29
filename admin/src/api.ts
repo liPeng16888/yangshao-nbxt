@@ -1182,9 +1182,22 @@ function applyMockLabRequestedChanges(inputs: Record<string, unknown>, changes: 
     'sampleWeight', 'burnedCrucibleSample'
   ])
   for (const [field, value] of Object.entries(changes)) {
-    if (field === 'payerCustomer') continue
+    if (field === 'payerCustomer' || field === 'prepaidMember') continue
     if (!directFields.has(field)) throw new Error(`不允许修改字段: ${field}`)
     nextInputs[field] = value
+  }
+  if (changes.prepaidMember) {
+    if (nextInputs.paymentStatus !== '预存款') throw new Error('仅预存款费用状态可关联预存款会员')
+    nextInputs.prepaidMemberId = changes.prepaidMember.memberId
+    nextInputs.prepaidMemberPhone = changes.prepaidMember.phone
+  } else if (changes.paymentStatus !== undefined && (inputs.paymentStatus !== '预存款' || nextInputs.paymentStatus !== '预存款')) {
+    delete nextInputs.prepaidMemberId
+    delete nextInputs.prepaidMemberPhone
+  }
+  if (nextInputs.paymentStatus === '预存款' && (
+    nextInputs.paymentStatus !== inputs.paymentStatus || nextInputs.price !== inputs.price || changes.prepaidMember
+  ) && (!nextInputs.prepaidMemberId || !nextInputs.prepaidMemberPhone || !(Number(nextInputs.price) > 0))) {
+    throw new Error('请选择预存款会员并填写有效扣款金额')
   }
   if (changes.payerCustomer) {
     const ids = changes.payerCustomer.customerIds

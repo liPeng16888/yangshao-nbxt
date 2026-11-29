@@ -6,6 +6,7 @@
       @reset-aluminum="resetAluminum"
       @reset-silicon="resetSilicon"
       @reset-iron="resetIron"
+      @open-application="openApplicationDialog"
     />
     <MobileStandardSampleCards
       v-else
@@ -13,6 +14,7 @@
       @reset-aluminum="resetAluminum"
       @reset-silicon="resetSilicon"
       @reset-iron="resetIron"
+      @open-application="openApplicationDialog"
     />
     <section class="panel standard-draft-panel">
       <CalculationDraftStatus
@@ -24,6 +26,15 @@
         @overwrite="confirmOverwrite"
       />
     </section>
+    <CoefficientApplicationDialog
+      :key="dialogKey"
+      :visible="dialogVisible"
+      :sample-indices="sampleIndices"
+      :loading="applicationPending"
+      :mobile="isMobileLayout"
+      @cancel="closeApplicationDialog"
+      @confirm="handleApplyParameters"
+    />
   </div>
 </template>
 
@@ -31,9 +42,11 @@
 import { computed, onMounted, onUnmounted, ref, watch, type WatchStopHandle } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import CalculationDraftStatus from '@/components/calculation/CalculationDraftStatus.vue'
+import CoefficientApplicationDialog from '@/components/lab-sheet/CoefficientApplicationDialog.vue'
 import MobileStandardSampleCards from '@/components/standard-sample/MobileStandardSampleCards.vue'
 import StandardSampleDesktopView from '@/components/standard-sample/StandardSampleDesktopView.vue'
 import { useCalculationDraft, type CalculationDraftAdapter } from '@/composables/useCalculationDraft'
+import { useCoefficientApplication } from '@/composables/useCoefficientApplication'
 import { useMobileLayout } from '@/composables/useMobileLayout'
 import { useStandardSampleCalculation } from '@/composables/useStandardSampleCalculation'
 import type { StandardSampleDraft } from '@/types/calculationDraft'
@@ -61,6 +74,23 @@ const {
   resetSilicon,
   resetIron
 } = calculation
+
+const {
+  dialogKey, dialogVisible, sampleIndices, applicationLoading, applicationPending,
+  openApplicationDialog, closeApplicationDialog, handleApplyParameters
+} = useCoefficientApplication(() => {
+  const results = {
+    aluminumFactor1: aluminumResult.value.coefficient1,
+    aluminumFactor2: aluminumResult.value.coefficient2,
+    siliconBlank: siliconResult.value.blank,
+    siliconFactor: siliconResult.value.factor,
+    ironBlank: ironResult.value.blank,
+    ironFactor: ironResult.value.factor
+  }
+  const entries = Object.entries(results)
+  if (!entries.every(([, value]) => Number.isFinite(value))) return null
+  return Object.fromEntries(entries.map(([key, value]) => [key, Number(value.toFixed(3))]))
+}, '请填写完整的铝、硅和铁标样数据，确保空白和系数可计算')
 
 let ignoredAppliedSnapshot: StandardSampleDraft | null = null
 let stopDraftWatcher: WatchStopHandle | null = null
@@ -92,7 +122,8 @@ const viewBindings = computed(() => ({
   aluminumResult: aluminumResult.value,
   siliconResult: siliconResult.value,
   ironResult: ironResult.value,
-  disabled: !editorReady.value
+  disabled: !editorReady.value,
+  applicationLoading: applicationLoading.value
 }))
 
 onMounted(async () => {

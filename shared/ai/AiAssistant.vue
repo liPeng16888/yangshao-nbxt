@@ -42,6 +42,7 @@
         </Bubble>
         <p v-if="busy" class="ys-ai-working" role="status">正在核对权限并处理，请稍候…</p>
         <div v-if="batchProposals.length>1" class="ys-ai-proposal"><label class="ys-ai-check"><input type="checkbox" :checked="batchReviewed" :disabled="busy || quickBusy" @change="reviewBatch" />我已逐项核对下方 {{ batchProposals.length }} 条样品草稿的账号、位置和数据</label><el-button type="primary" :disabled="busy || quickBusy || !batchReviewed" @click="confirmEntryBatch">整批确认写入</el-button><small>任意一条校验失败，整批不写入。</small></div>
+        <AutomationDraftCard v-for="item in automationDrafts" :key="item.id" :draft="item" :api-base="apiBase" :disabled="mockMode" :model-name="bootstrap?.models.find(m=>m.id===item.definition.modelId)?.name" />
         <article v-for="proposal in proposals" :key="proposal.id" class="ys-ai-proposal">
           <div class="ys-ai-proposal__heading"><strong>{{ proposal.preview.title }}</strong><el-tag :type="proposal.status === 'APPLIED' ? 'success' : 'warning'">{{ statusLabel(proposal.status) }}</el-tag></div>
           <p><b>账号：</b>{{ proposal.preview.account }}</p><p><b>位置：</b>{{ proposal.preview.location }}</p>
@@ -74,6 +75,8 @@ import { aiClient, currentAiGrants } from './client'
 import mascotUrl from './assets/ai-assistant-mascot.png'
 import { useFloatingDock } from './useFloatingDock'
 import AiQuickEntry from './AiQuickEntry.vue'
+import AutomationDraftCard from './AutomationDraftCard.vue'
+import type {AutomationDraft} from './automation-types'
 import AiConversationHistory from './AiConversationHistory.vue'
 import { menuCatalog } from '../../server/src/ai/ai-menu-catalog'
 import type { EntryContext, EntryPageContext } from './entry'
@@ -92,6 +95,7 @@ const entryContextLabel=computed(()=>menuCatalog.find(entry=>entry.key===entryCo
 const ownerLabel=computed(()=>props.audience==='frontend'?'当前登录账号':ownerIds.value.length>1?`所选${ownerIds.value.length}个授权账号`:bootstrap.value?.owners.find(owner=>owner.id===ownerId.value)?.username||'请先选择数据账号')
 const messages = ref<{ id?:string; role: string; content: string }[]>([]), proposals = ref<AiProposal[]>([])
 const reviewed = reactive<Record<string, boolean>>({})
+const automationDrafts=ref<AutomationDraft[]>([])
 const batchProposals=computed(()=>proposals.value.filter(p=>p.status==='PENDING'&&p.resource==='samples'&&p.preview.target))
 const batchReviewed=computed(()=>batchProposals.value.length>0&&batchProposals.value.every(p=>reviewed[p.id]))
 function reviewBatch(event:Event){const checked=(event.target as HTMLInputElement).checked;batchProposals.value.forEach(p=>reviewed[p.id]=checked)}
@@ -112,11 +116,11 @@ async function load() {
   try {const result=await request<AiBootstrap>('/ai/bootstrap');if(generation!==loadGeneration)return;bootstrap.value=result;if(!modelId.value||!result.models.some(m=>m.id===modelId.value))modelId.value=result.models[0]?.id||'';if(props.audience==='admin'){const valid=ownerIds.value.filter(id=>result.owners.some(owner=>owner.id===id));if(valid.length!==ownerIds.value.length){ownerIds.value=valid;newConversation()}}if(conversationId.value){const detail=await request<AiConversationDetail>(`/ai/conversations/${encodeURIComponent(conversationId.value)}/read`,{method:'POST',body:{...conversationOwnerScope(),grants:currentAiGrants(props.audience)}});if(generation!==loadGeneration)return;applyConversation(detail)}}catch(e){if(generation===loadGeneration){clearChat();error.value=(e as Error).message}}finally{if(generation===loadGeneration)authorizationChecking.value=false}
 }
 function removePhoto(index: number) { URL.revokeObjectURL(photos.value[index].url); photos.value.splice(index, 1) }
-function clearChat(){requestGeneration++;activeRequest?.abort();messages.value=[];proposals.value=[];conversationId.value='';draft.value='';entryContext.value=undefined;hasEarlier.value=false;nextBeforeId.value='';contextNotice.value='';photos.value.forEach(p=>URL.revokeObjectURL(p.url));photos.value=[];Object.keys(reviewed).forEach(key=>delete reviewed[key])}
+function clearChat(){requestGeneration++;activeRequest?.abort();messages.value=[];proposals.value=[];automationDrafts.value=[];conversationId.value='';draft.value='';entryContext.value=undefined;hasEarlier.value=false;nextBeforeId.value='';contextNotice.value='';photos.value.forEach(p=>URL.revokeObjectURL(p.url));photos.value=[];Object.keys(reviewed).forEach(key=>delete reviewed[key])}
 function newConversation(){if(busy.value||quickBusy.value)return;clearChat();entryOpened.value=false;historyOpened.value=false;error.value=''}
 function resetEntryConversation(){if(busy.value||quickBusy.value)return;clearChat();historyOpened.value=false;error.value=''}
 function showHistory(){if(busy.value||quickBusy.value)return;entryOpened.value=false;historyOpened.value=true;error.value=''}
-function applyConversation(detail:AiConversationDetail){if(props.audience==='admin'&&detail.ownerIds)ownerIds.value=[...detail.ownerIds];conversationId.value=detail.id;messages.value=detail.messages;proposals.value=detail.proposals;entryContext.value=detail.entryContext||undefined;hasEarlier.value=detail.hasMore;nextBeforeId.value=detail.nextBeforeId||'';contextNotice.value=detail.contextNotice;Object.keys(reviewed).forEach(key=>delete reviewed[key]);if(bootstrap.value?.models.some(model=>model.id===detail.modelId))modelId.value=detail.modelId}
+function applyConversation(detail:AiConversationDetail){if(props.audience==='admin'&&detail.ownerIds)ownerIds.value=[...detail.ownerIds];conversationId.value=detail.id;messages.value=detail.messages;proposals.value=detail.proposals;automationDrafts.value=detail.automationDrafts||[];entryContext.value=detail.entryContext||undefined;hasEarlier.value=detail.hasMore;nextBeforeId.value=detail.nextBeforeId||'';contextNotice.value=detail.contextNotice;Object.keys(reviewed).forEach(key=>delete reviewed[key]);if(bootstrap.value?.models.some(model=>model.id===detail.modelId))modelId.value=detail.modelId}
 async function resumeConversation(id:string){if(busy.value||quickBusy.value)return;const token=requestGeneration;busy.value=true;error.value='';activeRequest=new AbortController();try{const detail=await request<AiConversationDetail>(`/ai/conversations/${encodeURIComponent(id)}/read`,{method:'POST',body:{...conversationOwnerScope(),grants:currentAiGrants(props.audience)},signal:activeRequest.signal});if(token!==requestGeneration)return;draft.value='';photos.value.forEach(photo=>URL.revokeObjectURL(photo.url));photos.value=[];applyConversation(detail);historyOpened.value=false;entryOpened.value=Boolean(detail.entryContext);await scroll()}catch(e){if(token===requestGeneration&&(e as Error).name!=='AbortError')error.value=(e as Error).message}finally{if(token===requestGeneration){busy.value=false;activeRequest=undefined}}}
 async function loadEarlier(){if(busy.value||quickBusy.value||!hasEarlier.value)return;const token=requestGeneration,oldHeight=messageList.value?.scrollHeight||0,oldTop=messageList.value?.scrollTop||0;busy.value=true;error.value='';activeRequest=new AbortController();try{const detail=await request<AiConversationDetail>(`/ai/conversations/${encodeURIComponent(conversationId.value)}/read`,{method:'POST',body:{...conversationOwnerScope(),grants:currentAiGrants(props.audience),beforeId:nextBeforeId.value},signal:activeRequest.signal});if(token!==requestGeneration)return;messages.value=[...detail.messages.filter(message=>!messages.value.some(existing=>existing.id===message.id)),...messages.value];hasEarlier.value=detail.hasMore;nextBeforeId.value=detail.nextBeforeId||'';await nextTick();if(messageList.value)messageList.value.scrollTop=oldTop+messageList.value.scrollHeight-oldHeight}catch(e){if(token===requestGeneration&&(e as Error).name!=='AbortError')error.value=(e as Error).message}finally{if(token===requestGeneration){busy.value=false;activeRequest=undefined}}}
 function onHistoryDeleted(id:string){if(id===conversationId.value){clearChat();entryOpened.value=false}}
@@ -143,7 +147,7 @@ async function send() {
     const response = await request<AiChatResponse>('/ai/chat', { method: 'POST', body: { modelId: modelId.value, ...conversationOwnerScope(), conversationId: conversationId.value || undefined, text, attachmentIds, grants: currentAiGrants(props.audience), ...(entryContext.value?{entryContext:entryContext.value}:{}) }, signal: activeRequest.signal })
     if(token!==requestGeneration)return
     messages.value.push({ role: 'user', content: `${text}${photos.value.length ? `\n[附加 ${photos.value.length} 张照片]` : ''}` }, { role: 'assistant', content: response.answer })
-    conversationId.value = response.conversationId; proposals.value = response.proposals; draft.value = ''
+    conversationId.value = response.conversationId; proposals.value = response.proposals; automationDrafts.value=response.automationDrafts||[]; draft.value = ''
     photos.value.forEach(p => URL.revokeObjectURL(p.url)); photos.value = []; await scroll()
   } catch (e) { if(token===requestGeneration&&(e as Error).name !== 'AbortError') error.value = (e as Error).message } finally {if(token===requestGeneration){busy.value = false; activeRequest = undefined}}
 }

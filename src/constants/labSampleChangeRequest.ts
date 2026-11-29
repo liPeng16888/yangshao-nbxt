@@ -8,6 +8,7 @@ export const LAB_SAMPLE_CHANGE_RAW_FIELDS: LabSampleChangeRawField[] = [
 ]
 
 export const labSampleChangeFieldLabels: Record<string, string> = {
+  prepaidMember: '预存款会员',
   sampleNumber: '样品编号', payerCustomer: '付款客户', price: '价格', paymentStatus: '付款状态', elementNote: '元素备注',
   ironRaw: '铁', siliconRaw: '硅', siliconAdjust: '硅调整', aluminumRaw: '铝', aluminumAdjust: '铝调整',
   sulfur: '硫', densityRaw: '密度', whiteness: '白度', calciumRaw: '钙', magnesiumRaw: '镁', carbon: '碳',

@@ -99,6 +99,7 @@
       <el-table :data="rows" border empty-text="暂无数据">
         <template v-if="page === 'recharges'">
           <el-table-column prop="phone" label="会员手机号" min-width="140" />
+          <el-table-column prop="customerName" label="客户名称" min-width="135" show-overflow-tooltip />
           <el-table-column align="right" label="充值本金" width="115"><template #default="{ row }">¥{{ money(row.paidAmount) }}</template></el-table-column>
           <el-table-column align="right" label="赠送金额" width="115"><template #default="{ row }">¥{{ money(row.giftAmount) }}</template></el-table-column>
           <el-table-column align="right" label="批次余额" width="115"><template #default="{ row }">¥{{ money(row.remainingAmount) }}</template></el-table-column>
@@ -110,6 +111,7 @@
 
         <template v-else-if="page === 'members'">
           <el-table-column prop="phone" label="会员手机号" min-width="140" />
+          <el-table-column prop="customerName" label="客户名称" min-width="135" show-overflow-tooltip />
           <el-table-column align="right" label="充值本金" width="115"><template #default="{ row }">¥{{ money(row.paidTotal) }}</template></el-table-column>
           <el-table-column label="赠送总额" width="115"><template #default="{ row }">¥{{ money(row.giftTotal) }}</template></el-table-column>
           <el-table-column label="消费总额" width="115"><template #default="{ row }">¥{{ money(row.consumedTotal) }}</template></el-table-column>
@@ -119,6 +121,7 @@
 
         <template v-else-if="page === 'consumptions'">
           <el-table-column prop="phoneSnapshot" label="会员手机号" min-width="140" />
+          <el-table-column prop="customerName" label="客户名称" min-width="135" show-overflow-tooltip />
           <el-table-column prop="sampleNumberSnapshot" label="样品编号" min-width="130" />
           <el-table-column align="right" prop="sampleCountSnapshot" label="样品数量" width="100" />
           <el-table-column label="检测元素" min-width="180"><template #default="{ row }">{{ formatElements(row.elementsSnapshot) }}</template></el-table-column>
@@ -453,7 +456,7 @@ function statusLabel(value: unknown) {
 
 function detailLabel(key: string) {
   return ({
-    id: '记录编号', phone: '会员手机号', phoneSnapshot: '会员手机号', paidAmount: '充值本金',
+    id: '记录编号', phone: '会员手机号', phoneSnapshot: '会员手机号', customerName: '客户名称', paidAmount: '充值本金',
     giftAmount: '赠送金额', totalAmount: '批次总额', remainingAmount: '批次余额', balance: '当前余额',
     amount: '金额', sampleNumberSnapshot: '样品编号', sampleCountSnapshot: '样品数量', elementsSnapshot: '检测元素',
     status: '状态', aToBAmount: 'A 应付 B', bToAAmount: 'B 应付 A', grossAmount: '双向总额', netAmount: '实际净额',

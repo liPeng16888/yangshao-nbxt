@@ -95,7 +95,8 @@ function mountDialog(block = makeBlock(), props: Partial<InstanceType<typeof His
         ElSelect: SelectStub,
         ElOption: OptionStub,
         CustomerCellEditor: CustomerEditorStub,
-        LabElementSelector: ElementSelectorStub
+        LabElementSelector: ElementSelectorStub,
+        PrepaidMemberPickerDialog: true
       }
     }
   })
@@ -160,15 +161,33 @@ describe('HistoricalSampleChangeDialog', () => {
     expect(payload.changes).not.toHaveProperty('customerText')
   })
 
-  it('normalizes the displayed amount to zero precision when payment changes to prepaid', async () => {
+  it('requires a member selection when switching a historical sample to prepaid', async () => {
     const wrapper = mountDialog(makeBlock({ price: 19.87 }))
 
     await wrapper.get('[data-testid="sample-change-payment-status"]').setValue('预存款')
-    expect((wrapper.get('[data-testid="sample-change-price"]').element as HTMLInputElement).value).toBe('19')
+    await submitWithReason(wrapper)
+    expect(wrapper.emitted('submit')).toBeUndefined()
+
+    const picker = wrapper.getComponent({ name: 'PrepaidMemberPickerDialog' })
+    expect(picker.props('initialAmount')).toBe(19.87)
+    picker.vm.$emit('confirm', { memberId: 'member-1', phone: '13800000000', amount: 19.87, currentBalance: 40 })
+    await nextTick()
+    await wrapper.get('[data-testid="submit-sample-change"]').trigger('click')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
+      changes: { paymentStatus: '预存款', prepaidMember: { memberId: 'member-1', phone: '13800000000' } }
+    })
+  })
+
+  it('allows linking a historical prepaid sample that has no associated member', async () => {
+    const wrapper = mountDialog(makeBlock({ paymentStatus: '预存款' }))
+    await wrapper.get('[data-testid="sample-change-select-prepaid-member"]').trigger('click')
+    wrapper.getComponent({ name: 'PrepaidMemberPickerDialog' }).vm.$emit('confirm', {
+      memberId: 'member-1', phone: '13800000000', amount: 80, currentBalance: 100
+    })
     await submitWithReason(wrapper)
 
     expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
-      changes: { price: 19, paymentStatus: '预存款' }
+      changes: { prepaidMember: { memberId: 'member-1', phone: '13800000000' } }
     })
   })
 

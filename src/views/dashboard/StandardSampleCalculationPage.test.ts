@@ -4,6 +4,7 @@ import { defineComponent, h, nextTick, onScopeDispose, reactive, ref, type Ref }
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthUser } from '@/types/auth'
 import type { CalculationDraftSyncStatus, StandardSampleDraft } from '@/types/calculationDraft'
+import { defaultLabParameters } from '@/constants/labSheetTemplate'
 import { useStandardSampleCalculation } from '@/composables/useStandardSampleCalculation'
 import StandardSampleCalculationPage from './StandardSampleCalculationPage.vue'
 
@@ -45,15 +46,20 @@ type DraftDouble = {
 
 const mocks = vi.hoisted(() => ({
   isMobileLayout: undefined as unknown as Ref<boolean>,
-  routerPush: vi.fn(),
   useCalculationDraft: vi.fn(),
   draftInstances: [] as DraftDouble[],
   confirm: vi.fn(),
+  warning: vi.fn(),
+  lab: {
+    loadCurrentSheet: vi.fn(),
+    applyParametersFromIndex: vi.fn(),
+    disconnectRealtime: vi.fn()
+  },
   authStore: undefined as unknown as { user: AuthUser | null }
 }))
 
-vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: mocks.routerPush })
+vi.mock('@/stores/labSheet', () => ({
+  useLabSheetStore: () => mocks.lab
 }))
 
 vi.mock('@/composables/useMobileLayout', () => ({
@@ -70,7 +76,8 @@ vi.mock('@/stores/auth', () => ({
 
 vi.mock('element-plus', async (importOriginal) => ({
   ...(await importOriginal<typeof import('element-plus')>()),
-  ElMessageBox: { confirm: mocks.confirm }
+  ElMessageBox: { confirm: mocks.confirm },
+  ElMessage: { warning: mocks.warning, success: vi.fn(), error: vi.fn() }
 }))
 
 const ElButtonStub = defineComponent({
@@ -100,6 +107,16 @@ const ElInputNumberStub = defineComponent({
         emit('update:modelValue', value === '' ? undefined : Number(value))
       }
     })
+  }
+})
+
+const ApplicationDialogStub = defineComponent({
+  props: { visible: Boolean, sampleIndices: Array, mobile: Boolean },
+  emits: ['confirm'],
+  setup(props, { emit }) {
+    return () => props.visible
+      ? h('button', { 'data-testid': 'confirm-standard-application', onClick: () => emit('confirm', 3) }, '确认应用')
+      : null
   }
 })
 
@@ -159,7 +176,8 @@ function mountPage(mobile = false) {
     global: {
       stubs: {
         ElButton: ElButtonStub,
-        ElInputNumber: ElInputNumberStub
+        ElInputNumber: ElInputNumberStub,
+        CoefficientApplicationDialog: ApplicationDialogStub
       }
     }
   })
@@ -217,7 +235,15 @@ describe('StandardSampleCalculationPage', () => {
       user: authUser('frontend-user-7', 'fallback-account')
     })
     mocks.isMobileLayout = ref(false)
-    mocks.routerPush.mockReset()
+    Object.assign(mocks.lab, {
+      currentParameters: { ...defaultLabParameters, calciumFactor: 2.5, magnesiumFactor: 1.3, titaniumFactor: 0.75 },
+      sampleBlocks: [{ index: 3 }, { index: 1 }],
+      loading: false,
+      applyingParameters: false
+    })
+    mocks.lab.loadCurrentSheet.mockReset().mockResolvedValue(true)
+    mocks.lab.applyParametersFromIndex.mockReset().mockResolvedValue(true)
+    mocks.warning.mockReset()
     mocks.useCalculationDraft.mockReset()
     mocks.draftInstances.length = 0
     mocks.confirm.mockReset()
@@ -242,7 +268,7 @@ describe('StandardSampleCalculationPage', () => {
     expect(mobile.find('[data-testid="standard-desktop-view"]').exists()).toBe(false)
   })
 
-  it('preserves the desktop labels, precision, result tones, defaults, and coefficient navigation', async () => {
+  it('preserves the desktop labels, precision, result tones and defaults', async () => {
     const wrapper = mountPage(false)
     await settle()
     const desktop = wrapper.get('[data-testid="standard-desktop-view"]')
@@ -261,8 +287,44 @@ describe('StandardSampleCalculationPage', () => {
     expect(desktop.text()).toContain('-5.066')
     expect(desktop.text()).toContain('72.62')
 
-    await desktop.get('[data-testid="open-coefficient-calculation"]').trigger('click')
-    expect(mocks.routerPush).toHaveBeenCalledWith('/data/coefficient')
+  })
+
+  it.each([false, true])('applies the six displayed standard results from the selected sample (mobile: %s)', async (mobile) => {
+    const wrapper = mountPage(mobile)
+    await settle()
+    const apply = wrapper.get('[data-testid="open-standard-coefficient-application"]')
+    expect(apply.text()).toBe('应用系数')
+    await apply.trigger('click')
+    await settle()
+    const dialog = wrapper.getComponent(ApplicationDialogStub)
+    expect(dialog.props('sampleIndices')).toEqual([1, 3])
+    expect(dialog.props('mobile')).toBe(mobile)
+    await wrapper.get('[data-testid="confirm-standard-application"]').trigger('click')
+    await settle()
+
+    expect(mocks.lab.applyParametersFromIndex).toHaveBeenCalledWith({
+      aluminumFactor1: 0.476,
+      aluminumFactor2: -5.066,
+      siliconBlank: 0.042,
+      siliconFactor: 13.448,
+      ironBlank: -0.06,
+      ironFactor: 29.363,
+      calciumFactor: 2.5,
+      magnesiumFactor: 1.3,
+      titaniumFactor: 0.75
+    }, 3)
+  })
+
+  it('does not apply when a standard result is unavailable', async () => {
+    const wrapper = mountPage()
+    await settle()
+    await wrapper.get('[data-testid="standard-desktop-view"] input').setValue('')
+    await wrapper.get('[data-testid="open-standard-coefficient-application"]').trigger('click')
+    await settle()
+
+    expect(mocks.warning).toHaveBeenCalledWith('请填写完整的铝、硅和铁标样数据，确保空白和系数可计算')
+    expect(mocks.lab.loadCurrentSheet).not.toHaveBeenCalled()
+    expect(mocks.lab.applyParametersFromIndex).not.toHaveBeenCalled()
   })
 
   it('renders three collapsed mobile cards with accessible summaries and decimal two-column fields', async () => {

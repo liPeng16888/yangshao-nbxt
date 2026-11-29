@@ -2,6 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ElementPlus, { ElMessage } from 'element-plus'
 import CustomerCellEditor from './CustomerCellEditor.vue'
+import { searchCustomers } from '@/api/customer'
+import { searchLabCustomerHistory } from '@/api/labSheet'
 import type { Customer } from '@/types/customer'
 import { writeTextToClipboard } from '@/utils/clipboard'
 
@@ -9,6 +11,10 @@ vi.mock('@/api/customer', () => ({
   createCustomer: vi.fn(),
   deleteCustomer: vi.fn(),
   searchCustomers: vi.fn().mockResolvedValue([])
+}))
+
+vi.mock('@/api/labSheet', () => ({
+  searchLabCustomerHistory: vi.fn().mockResolvedValue([])
 }))
 
 vi.mock('@/api/blacklist', () => ({
@@ -24,10 +30,75 @@ const li: Customer = { id: 'customer-li', name: '李总', phone: '13000000002' }
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.mocked(searchCustomers).mockReset().mockResolvedValue([])
+  vi.mocked(searchLabCustomerHistory).mockReset().mockResolvedValue([])
   vi.mocked(writeTextToClipboard).mockReset()
 })
 
 describe('CustomerCellEditor', () => {
+  it.each([
+    ['payer', '开封矿业 8319', 'customerText', 'customerIds'],
+    ['recipient', '检测群 8319', 'recipientCustomerText', 'recipientCustomerIds']
+  ] as const)('selects a matching historical entry for the %s role', async (role, value, textField, idsField) => {
+    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce([value, wang.name])
+    vi.mocked(searchCustomers).mockResolvedValueOnce([wang])
+    const wrapper = mount(CustomerCellEditor, {
+      props: { customerRole: role, selectionLimit: role === 'payer' ? 1 : 0 },
+      global: { plugins: [ElementPlus] }
+    })
+    const select = wrapper.getComponent({ name: 'ElSelect' })
+    await select.props('remoteMethod')(' 8319 ')
+    await flushPromises()
+
+    expect(searchLabCustomerHistory).toHaveBeenCalledWith(role, '8319')
+    const options = wrapper.findAllComponents({ name: 'ElOption' })
+    expect(options.map((option) => option.props('value'))).toEqual([wang.name, value])
+    select.vm.$emit('update:modelValue', [value])
+    expect(wrapper.emitted('update')?.at(-1)?.[0]).toMatchObject({ [textField]: value, [idsField]: [] })
+  })
+
+  it('does not display older suggestions after a faster new search', async () => {
+    let resolveOld!: (values: string[]) => void
+    vi.mocked(searchLabCustomerHistory)
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
+      .mockResolvedValueOnce(['新客户 892'])
+    const wrapper = mount(CustomerCellEditor, { global: { plugins: [ElementPlus] } })
+    const remoteMethod = wrapper.getComponent({ name: 'ElSelect' }).props('remoteMethod')
+    const oldSearch = remoteMethod('8')
+    await remoteMethod('892')
+    resolveOld(['旧客户 8'])
+    await oldSearch
+    await flushPromises()
+
+    expect(wrapper.findAllComponents({ name: 'ElOption' }).map((option) => option.props('value')))
+      .toEqual(['新客户 892'])
+  })
+
+  it('opens a suggestion on typing and applies it when clicked', async () => {
+    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce(['测试客户 8319'])
+    const wrapper = mount(CustomerCellEditor, {
+      attachTo: document.body,
+      props: { selectionLimit: 1 },
+      global: { plugins: [ElementPlus] }
+    })
+    try {
+      const input = wrapper.get('input')
+      await input.trigger('click')
+      await input.setValue('8319')
+      const option = await vi.waitFor(() => {
+        const match = Array.from(document.querySelectorAll<HTMLElement>('.customer-select-popper .customer-history-suggestion'))
+          .find((suggestion) => suggestion.textContent?.includes('测试客户 8319'))
+        expect(match).toBeDefined()
+        return match!
+      }, { timeout: 1500 })
+      option.click()
+      await flushPromises()
+      expect(wrapper.emitted('update')?.at(-1)?.[0]).toMatchObject({ customerText: '测试客户 8319', customerIds: [] })
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('emits recipient fields for the data recipient role', async () => {
     const wrapper = mount(CustomerCellEditor, {
       props: {

@@ -41,11 +41,11 @@ describe('shared prepaid focused mock', () => {
 
   it('normalizes one phone globally and maintains paid plus gift balance history', async () => {
     const first = await mockCreatePrepaidRecharge({
-      phone: '138 0000-0000', rechargeDate: '2026-08-12', paidAmount: 1000,
+      phone: '138 0000-0000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000,
       giftAmount: 100, isOpeningBalance: false, remark: 'A 充值'
     }, 'recharge-a', ownerA)
     await mockCreatePrepaidRecharge({
-      phone: '138-0000-0000', rechargeDate: '2026-08-12', paidAmount: 200,
+      phone: '138-0000-0000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 200,
       giftAmount: 0, isOpeningBalance: false, remark: 'B 充值'
     }, 'recharge-b', ownerB)
 
@@ -55,7 +55,10 @@ describe('shared prepaid focused mock', () => {
     const detail = await mockGetPrepaidMemberDetail(first.memberId)
 
     expect(lookup).toMatchObject({ id: first.memberId, phone: '13800000000', paidTotal: 1200, giftTotal: 100, balance: 1300 })
-    expect(labLookup).toEqual({ id: first.memberId, phone: '13800000000', currentBalance: 1300 })
+    expect(labLookup).toEqual({
+      id: first.memberId, phone: '13800000000', customerName: '测试客户',
+      currentBalance: 1300, availableBalance: 1300, canOverdraw: false
+    })
     expect(page).toMatchObject({ total: 1, page: 1, pageSize: 20 })
     expect(detail.recharges).toHaveLength(2)
     expect(detail.recharges[0]).not.toHaveProperty('phone')
@@ -88,7 +91,7 @@ describe('shared prepaid focused mock', () => {
 
   it('allocates FIFO and creates 90.9 payable only for the cross-owner paid share', async () => {
     const recharge = await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000,
       giftAmount: 100, isOpeningBalance: false
     }, 'recharge-a', ownerA)
 
@@ -115,7 +118,7 @@ describe('shared prepaid focused mock', () => {
 
   it('rejects an unrepresentable Mock paid ratio before mutating balances or history', async () => {
     const recharge = await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 0.01,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 0.01,
       giftAmount: 999999999999.98
     }, 'mock-ratio-unrepresentable', ownerA)
     const before = await mockGetPrepaidMemberDetail(recharge.memberId)
@@ -137,7 +140,7 @@ describe('shared prepaid focused mock', () => {
 
   it('rejects an unrepresentable Mock exact transfer before mutation', async () => {
     const recharge = await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 0.01,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 0.01,
       giftAmount: 99999999.99
     }, 'mock-exact-unrepresentable', ownerA)
 
@@ -155,7 +158,7 @@ describe('shared prepaid focused mock', () => {
 
   it('rejects a zero-rounded Mock payable before mutation', async () => {
     const recharge = await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 0.01,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 0.01,
       giftAmount: 99999999.99
     }, 'mock-payable-unrepresentable', ownerA)
 
@@ -173,7 +176,7 @@ describe('shared prepaid focused mock', () => {
 
   it('keeps the exact representable Mock ratio and transfer boundaries', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 0.01,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 0.01,
       giftAmount: 99999999.99
     }, 'mock-boundary-representable', ownerA)
 
@@ -190,7 +193,7 @@ describe('shared prepaid focused mock', () => {
 
   it('fingerprints a Mock consumption only after strict phone normalization succeeds', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 100, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 100, giftAmount: 0
     }, 'normalized-fingerprint-lot', ownerA)
     const first = await mockRecordPrepaidConsumption({
       phone: '138 0000-0000', amount: 10, sheetId: 'normalized-sheet',
@@ -207,7 +210,7 @@ describe('shared prepaid focused mock', () => {
 
   it('filters and paginates global consumption rows independently from customer detail permission', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
     }, 'recharge-a', ownerA)
     await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 100, sheetId: 'sheet-1', sampleBlockId: 'block-1',
@@ -242,7 +245,7 @@ describe('shared prepaid focused mock', () => {
 
   it('finds reversed rows by original source owner and keeps original allocation/payable audit detail separate', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
     }, 'recharge-a', ownerA)
     const original = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 100, sheetId: 'sheet-1', sampleBlockId: 'block-1',
@@ -267,7 +270,7 @@ describe('shared prepaid focused mock', () => {
 
   it('offers only accounts whose source and consumer filters match rows after a completed-payable reversal', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
     }, 'recharge-a', ownerA)
     const original = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 100, sheetId: 'sheet-1', sampleBlockId: 'block-1',
@@ -300,10 +303,10 @@ describe('shared prepaid focused mock', () => {
 
   it('spends the consuming owner own lot before older cross-owner FIFO lots', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-10', paidAmount: 100, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-10', paidAmount: 100, giftAmount: 0
     }, 'older-a', ownerA)
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-11', paidAmount: 100, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-11', paidAmount: 100, giftAmount: 0
     }, 'newer-b', ownerB)
 
     const consumption = await mockRecordPrepaidConsumption({
@@ -319,21 +322,41 @@ describe('shared prepaid focused mock', () => {
 
   it('returns the authoritative insufficient-balance code and message', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 10, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 10, giftAmount: 0
     }, 'small-recharge', ownerA)
 
     await expect(mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 11, sheetId: 'sheet-1', sampleBlockId: 'block-1',
       sampleIndex: 0, sheetDate: '2026-08-12'
-    }, 'too-large', ownerA)).rejects.toMatchObject({
+    }, 'too-large', ownerB)).rejects.toMatchObject({
       message: '会员预付余额不足',
       response: { status: 409, data: { code: 'PREPAID_BALANCE_INSUFFICIENT', message: '会员预付余额不足' } }
     })
   })
 
+  it('lists a mixed shortfall under the current recharge owner with only funded external payables', async () => {
+    const recharge = { phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', giftAmount: 0 }
+    await mockCreatePrepaidRecharge({ ...recharge, paidAmount: 20 }, 'local-lot', ownerA)
+    await mockCreatePrepaidRecharge({ ...recharge, paidAmount: 30 }, 'external-lot', ownerB)
+
+    const consumption = await mockRecordPrepaidConsumption({
+      phone: recharge.phone, amount: 60, sheetId: 'sheet-1', sampleBlockId: 'block-1',
+      sampleIndex: 0, sheetDate: '2026-08-12'
+    }, 'mixed-shortfall', ownerA)
+
+    expect(consumption.payables).toEqual([
+      expect.objectContaining({ sourceOwnerId: 'B', consumerOwnerId: 'A', amount: 30 })
+    ])
+    const page = await mockGetPrepaidMembers()
+    expect(page.items).toEqual([expect.objectContaining({
+      balance: -10,
+      ownerComposition: [expect.objectContaining({ ownerFrontendUserId: 'A', balance: -10 })]
+    })])
+  })
+
   it('keeps the unused historical lot amount intact when a recharge is reversed', async () => {
     const recharge = await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
     }, 'recharge-a', ownerA)
 
     const reversed = await mockReversePrepaidRecharge(
@@ -351,14 +374,14 @@ describe('shared prepaid focused mock', () => {
 
   it('nets opposite pending payables and freezes exactly those lines', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
     }, 'recharge-a', ownerA)
     const aToB = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 100, sheetId: 'sheet-1', sampleBlockId: 'block-1',
       sampleIndex: 0, sheetDate: '2026-08-12'
     }, 'consume-b', ownerB)
     await mockCreatePrepaidRecharge({
-      phone: '13900000000', rechargeDate: '2026-08-12', paidAmount: 60, giftAmount: 0
+      phone: '13900000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 60, giftAmount: 0
     }, 'recharge-b', ownerB)
     const bToA = await mockRecordPrepaidConsumption({
       phone: '13900000000', amount: 60, sheetId: 'sheet-2', sampleBlockId: 'block-2',
@@ -380,7 +403,7 @@ describe('shared prepaid focused mock', () => {
 
   it('mirrors settlement-only payable and history reads with participant scope and public audit fields', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 100, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 100, giftAmount: 0
     }, 'read-recharge-a', ownerA)
     const consumption = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 60, sheetId: 'private-sheet', sampleBlockId: 'private-block',
@@ -425,7 +448,7 @@ describe('shared prepaid focused mock', () => {
   it('caps settlement allocation and association projections with per-relation metadata', async () => {
     for (let index = 0; index < 101; index += 1) {
       await mockCreatePrepaidRecharge({
-        phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1, giftAmount: 0
+        phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1, giftAmount: 0
       }, `bounded-recharge-${index}`, ownerA)
     }
     const consumption = await mockRecordPrepaidConsumption({
@@ -469,11 +492,11 @@ describe('shared prepaid focused mock', () => {
   it('filters settlement recharge batches by source owner before applying the relation cap', async () => {
     for (let index = 0; index < 101; index += 1) {
       await mockCreatePrepaidRecharge({
-        phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1, giftAmount: 0
+        phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1, giftAmount: 0
       }, `partitioned-a-${index}`, ownerA)
     }
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1, giftAmount: 0
     }, 'partitioned-b', ownerB)
     const consumption = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 102, sheetId: 'partitioned-sheet', sampleBlockId: 'partitioned-block',
@@ -492,7 +515,7 @@ describe('shared prepaid focused mock', () => {
 
   it('makes released rejected payables eligible again and rejects self-counterparty filters', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 100, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 100, giftAmount: 0
     }, 'released-recharge-a', ownerA)
     const consumption = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 60, sheetId: 'sheet-1', sampleBlockId: 'block-1',
@@ -521,7 +544,7 @@ describe('shared prepaid focused mock', () => {
 
   it('appends a reversal consumption and attaches its compensating payable to that row', async () => {
     const recharge = await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000, giftAmount: 100
     }, 'recharge-a', ownerA)
     const original = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 100, sheetId: 'sheet-1', sampleBlockId: 'block-1',
@@ -561,7 +584,7 @@ describe('shared prepaid focused mock', () => {
 
   it('allows rejection only by the final receiver and forbids payer or unrelated owners', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 100, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 100, giftAmount: 0
     }, 'recharge-a', ownerA)
     const consumption = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 60, sheetId: 'sheet-1', sampleBlockId: 'block-1',
@@ -587,14 +610,14 @@ describe('shared prepaid focused mock', () => {
 
   it('allows zero-net rejection only by a participating main account other than the creator', async () => {
     await mockCreatePrepaidRecharge({
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 60, giftAmount: 0
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 60, giftAmount: 0
     }, 'recharge-a', ownerA)
     const aToB = await mockRecordPrepaidConsumption({
       phone: '13800000000', amount: 60, sheetId: 'sheet-1', sampleBlockId: 'block-1',
       sampleIndex: 0, sheetDate: '2026-08-12'
     }, 'consume-b', ownerB)
     await mockCreatePrepaidRecharge({
-      phone: '13900000000', rechargeDate: '2026-08-12', paidAmount: 60, giftAmount: 0
+      phone: '13900000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 60, giftAmount: 0
     }, 'recharge-b', ownerB)
     const bToA = await mockRecordPrepaidConsumption({
       phone: '13900000000', amount: 60, sheetId: 'sheet-2', sampleBlockId: 'block-2',

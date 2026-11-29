@@ -8,12 +8,13 @@ import { useAuthStore } from '@/stores/auth'
 import PrepaidMemberPickerDialog from './PrepaidMemberPickerDialog.vue'
 
 const storeMocks = vi.hoisted(() => ({
+  listLabMembers: vi.fn(),
   lookupLabMember: vi.fn()
 }))
 
 vi.mock('@/stores/sharedPrepaid', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/stores/sharedPrepaid')>(),
-  useSharedPrepaidStore: () => ({ lookupLabMember: storeMocks.lookupLabMember })
+  useSharedPrepaidStore: () => storeMocks
 }))
 
 let pinia: ReturnType<typeof createPinia>
@@ -73,23 +74,39 @@ describe('PrepaidMemberPickerDialog', () => {
     pinia = createPinia()
     setActivePinia(pinia)
     setAccount('account-a')
+    storeMocks.listLabMembers.mockReset().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 })
     storeMocks.lookupLabMember.mockReset()
   })
 
-  it('requires an exact phone lookup before showing balances and confirming one exact deduction', async () => {
-    storeMocks.lookupLabMember.mockResolvedValue({ id: 'member-1', phone: '13800000000', currentBalance: 100 })
+  it('shows members on open and filters by digits from the middle of a phone before selection', async () => {
+    const match = { id: 'member-1', phone: '13058881234' }
+    const other = { id: 'member-2', phone: '13900000000' }
+    storeMocks.listLabMembers.mockImplementation(async ({ phone }) => ({
+      items: phone === '5888' ? [match] : [match, other],
+      total: phone === '5888' ? 1 : 2,
+      page: 1,
+      pageSize: 20
+    }))
+    storeMocks.lookupLabMember.mockResolvedValue({ ...match, customerName: '春山化验', currentBalance: 100 })
     const wrapper = mountDialog()
+    await flushPromises()
 
-    await wrapper.get('[data-testid="prepaid-member-phone"]').setValue('138')
-    await wrapper.get('[data-testid="prepaid-member-search"]').trigger('click')
+    expect(wrapper.text()).toContain(match.phone)
+    expect(wrapper.text()).toContain(other.phone)
+    await wrapper.get('[data-testid="prepaid-member-phone"]').setValue('5888')
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain(match.phone)
+      expect(wrapper.text()).not.toContain(other.phone)
+    })
     expect(storeMocks.lookupLabMember).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('请输入11位会员手机号')
 
-    await wrapper.get('[data-testid="prepaid-member-phone"]').setValue('138 0000-0000')
-    await wrapper.get('[data-testid="prepaid-member-search"]').trigger('click')
-    await nextTick()
-
-    expect(storeMocks.lookupLabMember).toHaveBeenCalledWith('13800000000')
+    await wrapper.get('[data-testid="prepaid-member-option"]').trigger('click')
+    await flushPromises()
+    expect(storeMocks.lookupLabMember).toHaveBeenCalledWith(match.phone)
+    const summary = wrapper.get('.member-summary')
+    expect(summary.findAll('div > span').map((label) => label.text()).slice(0, 3))
+      .toEqual(['会员手机号', '客户名称', '当前余额'])
+    expect(summary.text()).toContain('春山化验')
     expect(wrapper.text()).toContain('当前余额')
     expect(wrapper.text()).toContain('¥100.00')
 
@@ -107,7 +124,7 @@ describe('PrepaidMemberPickerDialog', () => {
     await confirm.trigger('click')
 
     expect(wrapper.emitted('confirm')).toEqual([[
-      { memberId: 'member-1', phone: '13800000000', amount: 30.25, currentBalance: 100 }
+      { memberId: 'member-1', phone: match.phone, amount: 30.25, currentBalance: 100 }
     ]])
   })
 
@@ -119,11 +136,10 @@ describe('PrepaidMemberPickerDialog', () => {
     const wrapper = mountDialog()
 
     await wrapper.get('[data-testid="prepaid-member-phone"]').setValue(phone)
-    await wrapper.get('[data-testid="prepaid-member-search"]').trigger('click')
     await nextTick()
 
     expect(storeMocks.lookupLabMember).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('请输入11位会员手机号')
+    expect(wrapper.text()).toContain('请输入最多11位手机号数字')
   })
 
   it('disables confirmation when the exact two-decimal deduction exceeds the advisory balance', async () => {
@@ -136,6 +152,23 @@ describe('PrepaidMemberPickerDialog', () => {
     expect(wrapper.text()).toContain('余额不足')
     expect(wrapper.get('[data-testid="prepaid-member-confirm"]').attributes('disabled')).toBeDefined()
     expect(wrapper.emitted('confirm')).toBeUndefined()
+  })
+
+  it('previews a local shortfall and allows the full deduction for an eligible account', async () => {
+    storeMocks.lookupLabMember.mockResolvedValue({
+      id: 'member-1', phone: '13800000000', currentBalance: 50, availableBalance: 50, canOverdraw: true
+    })
+    const wrapper = mountDialog({ initialPhone: '13800000000', initialAmount: 60 })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('¥-10.00')
+    expect(wrapper.text()).toContain('本账号新增欠费 ¥10.00')
+    const confirm = wrapper.get('[data-testid="prepaid-member-confirm"]')
+    expect(confirm.attributes('disabled')).toBeUndefined()
+    await confirm.trigger('click')
+    expect(wrapper.emitted('confirm')).toEqual([[
+      { memberId: 'member-1', phone: '13800000000', amount: 60, currentBalance: 50 }
+    ]])
   })
 
   it('keeps an ordinary same-session lookup failure visible', async () => {

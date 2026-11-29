@@ -74,6 +74,16 @@
             </el-select>
           </label>
 
+          <div v-if="draft.paymentStatus === '预存款'" class="sample-change-field sample-change-field--wide">
+            <span>预存款会员</span>
+            <el-button
+              data-testid="sample-change-select-prepaid-member"
+              :disabled="submitting"
+              @click="prepaidPickerVisible = true"
+            >{{ draft.prepaidMemberPhone || '选择预存款会员' }}</el-button>
+            <p class="sample-change-preview-note">审批通过后扣款，以审批时的可用余额为准。</p>
+          </div>
+
           <div class="sample-change-field sample-change-field--wide">
             <span>化验元素</span>
             <LabElementSelector
@@ -159,14 +169,24 @@
       </el-button>
     </template>
   </el-dialog>
+
+  <PrepaidMemberPickerDialog
+    v-if="modelValue && prepaidPickerVisible"
+    :visible="true"
+    :initial-phone="draft.prepaidMemberPhone || ''"
+    :initial-amount="draft.price"
+    @confirm="confirmPrepaidMember"
+    @close="prepaidPickerVisible = false"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import CustomerCellEditor from './CustomerCellEditor.vue'
 import LabElementSelector from './LabElementSelector.vue'
+import PrepaidMemberPickerDialog from '@/components/prepaid/PrepaidMemberPickerDialog.vue'
 import { LAB_SAMPLE_CHANGE_RAW_FIELDS, labSampleChangeFieldLabels } from '@/constants/labSampleChangeRequest'
-import type { LabFormulaResult, LabSampleInput, SampleBlock, SamplePaymentStatus } from '@/types/labSheet'
+import type { LabFormulaResult, LabSampleInput, PrepaidMemberPickerResult, SampleBlock, SamplePaymentStatus } from '@/types/labSheet'
 import type { CreateLabSampleChangeRequestPayload, LabSampleChangePatch, LabSampleChangeRawField } from '@/types/labSampleChangeRequest'
 import { buildSampleChangePatch, createSampleChangeDraft, sampleChangeDiffRows } from '@/utils/labSampleChangeRequest'
 import { calculateSampleResults, formatFormulaValue, parseNumericInput } from '@/utils/formulaEngine'
@@ -207,11 +227,16 @@ const priceText = ref('')
 const reason = ref('')
 const localSubmitPending = ref(false)
 const parentSubmissionSeen = ref(false)
+const prepaidPickerVisible = ref(false)
 
 watch(
   () => [props.modelValue, props.block?.id] as const,
   ([visible, blockId]) => {
-    if (!visible || !props.block || blockId === activeBlockId.value) return
+    if (!visible) {
+      prepaidPickerVisible.value = false
+      return
+    }
+    if (!props.block || blockId === activeBlockId.value) return
     resetDraft(props.block)
   },
   { immediate: true }
@@ -245,10 +270,14 @@ const previewResults = computed(() => props.block
   ? calculateSampleResults(draft.value, props.block.parameterSnapshot)
   : calculateSampleResults({}, { ironBlank: 0, ironFactor: 0, siliconBlank: 0, siliconFactor: 0, aluminumFactor1: 0, aluminumFactor2: 0, calciumFactor: 0, magnesiumFactor: 0, titaniumFactor: 0 })
 )
+const prepaidPaymentChanged = computed(() => draft.value.paymentStatus === '预存款' && (
+  'paymentStatus' in changes.value || 'price' in changes.value || 'prepaidMember' in changes.value
+))
 const canSubmit = computed(() => Boolean(
   props.block?.updatedAt
   && Object.keys(changes.value).length
   && reason.value.trim()
+  && (!prepaidPaymentChanged.value || (draft.value.prepaidMemberId && draft.value.prepaidMemberPhone && (draft.value.price ?? 0) > 0))
   && !props.submitting
   && !localSubmitPending.value
 ))
@@ -256,8 +285,9 @@ const canSubmit = computed(() => Boolean(
 function resetDraft(block: SampleBlock) {
   activeBlockId.value = block.id
   draft.value = createSampleChangeDraft(block)
+  prepaidPickerVisible.value = false
   rawValues.value = Object.fromEntries(rawFields.map((field) => [field, formatNumber(draft.value[field], 3)])) as Record<LabSampleChangeRawField, string>
-  priceText.value = formatNumber(draft.value.price, pricePrecision())
+  formatPrice()
   reason.value = ''
 }
 
@@ -283,23 +313,35 @@ function updatePayerCustomer(patch: Partial<LabSampleInput>) {
 }
 
 function updatePaymentStatus(value: unknown) {
+  const wasPrepaid = draft.value.paymentStatus === '预存款'
   draft.value.paymentStatus = String(value || '') as SamplePaymentStatus | ''
-  if (typeof draft.value.price === 'number' && Number.isFinite(draft.value.price)) {
-    draft.value.price = pricePrecision() === 0
-      ? Math.trunc(draft.value.price)
-      : Number(draft.value.price.toFixed(2))
+  if (!wasPrepaid || draft.value.paymentStatus !== '预存款') {
+    delete draft.value.prepaidMemberId
+    delete draft.value.prepaidMemberPhone
   }
+  if (draft.value.paymentStatus === '预存款') {
+    prepaidPickerVisible.value = !draft.value.prepaidMemberId || !draft.value.prepaidMemberPhone
+  } else {
+    prepaidPickerVisible.value = false
+  }
+}
+
+function confirmPrepaidMember(result: PrepaidMemberPickerResult) {
+  draft.value.prepaidMemberId = result.memberId
+  draft.value.prepaidMemberPhone = result.phone
+  draft.value.price = result.amount
+  prepaidPickerVisible.value = false
   formatPrice()
 }
 
 function updatePrice(value: unknown) {
-  const nextValue = sanitizeDecimalInput(String(value ?? ''), pricePrecision())
+  const nextValue = sanitizeDecimalInput(String(value ?? ''), 2)
   priceText.value = nextValue
   draft.value.price = parseNumericInput(nextValue)
 }
 
 function formatPrice() {
-  priceText.value = formatNumber(draft.value.price, pricePrecision())
+  priceText.value = formatNumber(draft.value.price, 2)
 }
 
 function updateRaw(field: LabSampleChangeRawField, value: unknown) {
@@ -310,10 +352,6 @@ function updateRaw(field: LabSampleChangeRawField, value: unknown) {
 
 function formatRaw(field: LabSampleChangeRawField) {
   rawValues.value[field] = formatNumber(draft.value[field], 3)
-}
-
-function pricePrecision() {
-  return draft.value.paymentStatus === '预存款' ? 0 : 2
 }
 
 function formatNumber(value: number | null | undefined, precision: number) {

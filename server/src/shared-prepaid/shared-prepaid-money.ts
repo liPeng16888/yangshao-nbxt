@@ -166,6 +166,21 @@ function compareLots(consumingFrontendUserId: string, left: PrepaidLot, right: P
   return left.id < right.id ? -1 : 1
 }
 
+function prepaidBalanceByOwner(lots: PrepaidLot[]) {
+  const balances = new Map<string, Prisma.Decimal>()
+  for (const lot of lots) {
+    const owner = lot.ownerFrontendUserId
+    balances.set(owner, (balances.get(owner) ?? new Prisma.Decimal(0)).add(lot.remainingAmount))
+  }
+  return balances
+}
+
+export function availablePrepaidBalance(balances: Iterable<Prisma.Decimal>) {
+  let available = new Prisma.Decimal(0)
+  for (const balance of balances) available = available.add(Prisma.Decimal.max(0, balance))
+  return available
+}
+
 export function allocatePrepaidLots(input: AllocationInput): AllocationResult {
   assertPositivePrepaidMoney(input.amount, '预存款扣除金额')
   for (const lot of input.lots) {
@@ -175,15 +190,18 @@ export function allocatePrepaidLots(input: AllocationInput): AllocationResult {
       lot.paidAmount.add(lot.giftAmount),
       '充值批次总额'
     )
-    assertNonnegativePrepaidMoney(lot.remainingAmount, '充值批次剩余金额')
+    assertPrepaidMoney(lot.remainingAmount, '充值批次剩余金额')
     if (lot.remainingAmount.greaterThan(totalAmount)) throw amountStateInvalid('充值批次剩余金额')
   }
-  const availableBalance = input.lots.reduce(
+  const currentBalance = input.lots.reduce(
     (sum, lot) => sum.add(lot.remainingAmount),
     new Prisma.Decimal(0)
   )
-  assertNonnegativePrepaidMoney(availableBalance, '会员当前余额')
-  if (availableBalance.lessThan(input.amount)) {
+  assertPrepaidMoney(currentBalance, '会员当前余额')
+  const balances = prepaidBalanceByOwner(input.lots)
+  const availableBalance = availablePrepaidBalance(balances.values())
+  const needsCredit = availableBalance.lessThan(input.amount)
+  if (needsCredit && !balances.has(input.consumingFrontendUserId)) {
     throw new ConflictException({
       code: 'PREPAID_BALANCE_INSUFFICIENT',
       message: '会员预付余额不足',
@@ -199,11 +217,27 @@ export function allocatePrepaidLots(input: AllocationInput): AllocationResult {
     compareLots(input.consumingFrontendUserId, left, right)
   ))
 
+  const debtLot = needsCredit ? lots.find((lot) => lot.ownerFrontendUserId === input.consumingFrontendUserId) : undefined
+  const plannedAmounts = new Map<PrepaidLot, Prisma.Decimal>()
   for (const lot of lots) {
     if (amountToAllocate.isZero()) break
     if (lot.remainingAmount.lessThanOrEqualTo(0)) continue
+    // A top-up first offsets any debt in other lots belonging to the same owner.
+    const ownerBalance = balances.get(lot.ownerFrontendUserId)!
+    if (ownerBalance.lessThanOrEqualTo(0)) continue
+    const allocatedAmount = Prisma.Decimal.min(lot.remainingAmount, amountToAllocate, ownerBalance)
+    plannedAmounts.set(lot, allocatedAmount)
+    balances.set(lot.ownerFrontendUserId, ownerBalance.sub(allocatedAmount))
+    amountToAllocate = amountToAllocate.sub(allocatedAmount)
+  }
+  if (debtLot) {
+    // Keep the shortfall tied to an owned lot so the original allocation can be reversed.
+    const allocatedAmount = (plannedAmounts.get(debtLot) ?? new Prisma.Decimal(0)).add(amountToAllocate)
+    assertPrepaidMoney(debtLot.remainingAmount.sub(allocatedAmount), '欠费后充值批次余额')
+    plannedAmounts.set(debtLot, allocatedAmount)
+  }
 
-    const allocatedAmount = Prisma.Decimal.min(lot.remainingAmount, amountToAllocate)
+  for (const [lot, allocatedAmount] of plannedAmounts) {
     const paidRatio = quantizePrepaidPaidRatio(
       lot.paidAmount.div(lot.paidAmount.add(lot.giftAmount))
     )
@@ -228,8 +262,6 @@ export function allocatePrepaidLots(input: AllocationInput): AllocationResult {
         assertPositivePrepaidExactMoney(ownerTransfer.add(exactTransferAmount), '精确应转合计')
       )
     }
-
-    amountToAllocate = amountToAllocate.sub(allocatedAmount)
   }
 
   const payables = [...transfersByOwner].map(([sourceOwnerId, exactAmount]) => {
@@ -243,8 +275,8 @@ export function allocatePrepaidLots(input: AllocationInput): AllocationResult {
       amount
     }
   })
-  const remainingBalance = assertNonnegativePrepaidMoney(
-    availableBalance.sub(input.amount),
+  const remainingBalance = assertPrepaidMoney(
+    currentBalance.sub(input.amount),
     '会员扣款后余额'
   )
   return {

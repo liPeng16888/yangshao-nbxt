@@ -6,7 +6,13 @@
           <h2>标样计算</h2>
           <p class="muted">录入标样值和读数后自动计算空白、系数和反算标样。绿色为输入项，彩色结果为自动计算项。</p>
         </div>
-        <el-button data-testid="open-coefficient-calculation" @click="router.push('/data/coefficient')">系数计算</el-button>
+        <el-button
+          data-testid="open-standard-coefficient-application"
+          type="primary"
+          :disabled="disabled"
+          :loading="applicationLoading"
+          @click="emit('openApplication')"
+        >应用系数</el-button>
       </div>
     </section>
 
@@ -82,7 +88,6 @@
 
 <script setup lang="ts">
 import { defineComponent, h } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElButton, ElInputNumber } from 'element-plus'
 import {
   formatStandardNumber,
@@ -100,15 +105,16 @@ const props = withDefaults(defineProps<{
   siliconResult: RatioStandardResult
   ironResult: RatioStandardResult
   disabled?: boolean
-}>(), { disabled: false })
+  applicationLoading?: boolean
+}>(), { disabled: false, applicationLoading: false })
 
 const emit = defineEmits<{
   resetAluminum: []
   resetSilicon: []
   resetIron: []
+  openApplication: []
 }>()
 
-const router = useRouter()
 
 function nullableNumber(value: number | undefined) {
   return value ?? null

@@ -10,6 +10,7 @@ import { ROLES_KEY } from '../auth/roles.decorator'
 import { RolesGuard } from '../auth/roles.guard'
 import { AppModule } from '../app.module'
 import { LabSheetsModule } from '../lab-sheets/lab-sheets.module'
+import { SharedPrepaidModule } from '../shared-prepaid/shared-prepaid.module'
 import { AdminLabSampleChangeRequestsController } from './admin-lab-sample-change-requests.controller'
 import { LabSampleChangeRequestsController } from './lab-sample-change-requests.controller'
 import { LabSampleChangeRequestsModule } from './lab-sample-change-requests.module'
@@ -113,7 +114,8 @@ describe('Lab sample change request controllers', () => {
   })
 
   it('wires request APIs into their module and AppModule after LabSheetsModule', () => {
-    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, LabSampleChangeRequestsModule)).toEqual([AuthModule, AdminModule, LabSheetsModule])
+    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, LabSampleChangeRequestsModule))
+      .toEqual([AuthModule, AdminModule, LabSheetsModule, SharedPrepaidModule])
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, LabSampleChangeRequestsModule)).toEqual([LabSampleChangeRequestsService])
     expect(Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, LabSampleChangeRequestsModule)).toEqual([
       LabSampleChangeRequestsController, AdminLabSampleChangeRequestsController

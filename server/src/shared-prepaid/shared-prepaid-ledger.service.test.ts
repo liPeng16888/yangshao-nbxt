@@ -66,6 +66,7 @@ const otherMainUser: CurrentUser = {
 interface StoredMember {
   id: string
   phone: string
+  customerName?: string | null
   cachedBalance: Prisma.Decimal
   version: number
   createdById: string
@@ -243,6 +244,7 @@ class FakePrisma {
       const member: StoredMember = {
         id: `member-${this.nextId++}`,
         phone: args.create.phone,
+        customerName: args.create.customerName,
         cachedBalance: new Prisma.Decimal(0),
         version: 1,
         createdById: args.create.createdById,
@@ -258,6 +260,7 @@ class FakePrisma {
       const balanceChange = args.data.cachedBalance?.increment ?? args.data.cachedBalance?.decrement
       if (args.data.cachedBalance?.increment) member.cachedBalance = member.cachedBalance.add(balanceChange)
       if (args.data.cachedBalance?.decrement) member.cachedBalance = member.cachedBalance.sub(balanceChange)
+      if (args.data.customerName !== undefined) member.customerName = args.data.customerName
       member.version += args.data.version?.increment ?? 0
       member.updatedAt = createdAt
       return { ...member }
@@ -323,7 +326,7 @@ class FakePrisma {
       const recharge = this.recharges.find((candidate) => candidate.id === args.where.id)
       if (!recharge) return { count: 0 }
       if (args.where.reversedAt === null && recharge.reversedAt !== null) return { count: 0 }
-      if (args.where.remainingAmount?.gte !== undefined && recharge.remainingAmount.lessThan(args.where.remainingAmount.gte)) {
+      if (args.where.remainingAmount?.equals !== undefined && !recharge.remainingAmount.equals(args.where.remainingAmount.equals)) {
         return { count: 0 }
       }
       if (args.data.remainingAmount?.increment) {
@@ -602,6 +605,7 @@ class FakePrisma {
 function rechargePayload(overrides: Record<string, unknown> = {}) {
   return {
     phone: '13800000000',
+    customerName: '测试客户',
     rechargeDate: '2026-08-11',
     paidAmount: '1000.00',
     giftAmount: '100.00',
@@ -935,6 +939,27 @@ describe('SharedPrepaidLedgerService', () => {
     })
     expect(prisma.recharges).toHaveLength(1)
     expect(prisma.members[0].cachedBalance.equals(new Prisma.Decimal('999999999999.99'))).toBe(true)
+  })
+
+  it('requires a customer name and prevents changing a named member through another recharge', async () => {
+    await expect(service.createRecharge(mainUser, rechargePayload({ customerName: '  ' }), 'blank-name'))
+      .rejects.toThrow('请填写客户名称')
+
+    await service.createRecharge(mainUser, rechargePayload({ customerName: '  春山化验  ' }), 'named-member')
+    await expect(service.createRecharge(mainUser, rechargePayload({ customerName: '其他客户' }), 'mismatch-name'))
+      .rejects.toThrow('客户名称与该手机号已登记的名称不一致')
+    expect(prisma.members[0]).toMatchObject({ customerName: '春山化验' })
+    expect(prisma.recharges).toHaveLength(1)
+  })
+
+  it('fills the customer name of a legacy member when recharging the same phone', async () => {
+    const first = await service.createRecharge(mainUser, rechargePayload(), 'legacy-recharge')
+    prisma.members[0].customerName = null
+
+    const second = await service.createRecharge(mainUser, rechargePayload({ customerName: '春山化验' }), 'fill-name')
+    expect(second.memberId).toBe(first.memberId)
+    expect(prisma.members).toHaveLength(1)
+    expect(prisma.members[0].customerName).toBe('春山化验')
   })
 
   it('derives owner from a subaccount data owner and audits the actor while locking the balance', async () => {
@@ -1495,8 +1520,53 @@ describe('SharedPrepaidLedgerService', () => {
     expect(prisma.recharges[0].remainingAmount.equals(new Prisma.Decimal('999999999999.99'))).toBe(true)
   })
 
-  it('rejects an insufficient deduction without partial lot, member, consumption, or payable writes', async () => {
-    const recharge = await service.createRecharge(mainUser, rechargePayload({ paidAmount: 50, giftAmount: 0 }), 'lot-small')
+  it('assigns a mixed deduction shortfall to the local owner and restores every lot on reversal', async () => {
+    const ownLot = await service.createRecharge(mainUser, rechargePayload({ paidAmount: 20, giftAmount: 0 }), 'debt-own')
+    const otherLot = await service.createRecharge(otherMainUser, rechargePayload({ paidAmount: 30, giftAmount: 0 }), 'debt-other')
+    const memberId = ownLot.memberId
+    const request = consumptionInput({
+      nextInputs: {
+        ...consumptionInput().nextInputs,
+        prepaidMemberId: memberId,
+        price: 60
+      },
+      idempotencyKey: 'debt-deduction'
+    })
+
+    await service.syncSampleConsumption(prisma as never, request)
+    await service.syncSampleConsumption(prisma as never, request)
+    expect(prisma.consumptions).toHaveLength(1)
+    expect(prisma.members[0].cachedBalance.toNumber()).toBe(-10)
+    expect(prisma.recharges.map((row) => [row.id, row.remainingAmount.toNumber()])).toEqual([
+      [ownLot.id, -10], [otherLot.id, 0]
+    ])
+    expect(prisma.payables).toEqual([
+      expect.objectContaining({
+        sourceOwnerId: 'front-2', consumerOwnerId: 'front-1', amount: new Prisma.Decimal(30)
+      })
+    ])
+
+    const topUp = await service.createRecharge(mainUser, rechargePayload({ paidAmount: 7, giftAmount: 0 }), 'debt-top-up')
+    expect(topUp.balance).toBe(-3)
+    await expect(service.syncSampleConsumption(prisma as never, {
+      ...request,
+      consumingFrontendUserId: 'front-3',
+      actorUserId: 'front-3',
+      sampleBlockId: 'block-2',
+      nextInputs: { ...request.nextInputs, price: 1 },
+      idempotencyKey: 'cannot-use-debt-top-up'
+    })).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'PREPAID_BALANCE_INSUFFICIENT', availableBalance: new Prisma.Decimal(0) })
+    })
+
+    const reversed = await service.reverseConsumption(mainUser, prisma.consumptions[0].id, '录入错误', 'reverse-debt')
+    expect(reversed.balance).toBe(57)
+    expect(prisma.recharges.map((row) => row.remainingAmount.toNumber())).toEqual([20, 30, 7])
+    expect(prisma.payables[0].status).toBe(SharedPrepaidPayableStatus.REVERSED)
+  })
+
+  it('rejects a cross-owner shortage without partial lot, member, consumption, or payable writes', async () => {
+    const recharge = await service.createRecharge(otherMainUser, rechargePayload({ paidAmount: 50, giftAmount: 0 }), 'lot-small')
     const memberId = prisma.members[0].id
 
     const operation = service.syncSampleConsumption(prisma as never, consumptionInput({
@@ -1720,7 +1790,7 @@ describe('SharedPrepaidLedgerService', () => {
   })
 
   it('rolls back a reversed original consumption when the replacement amount is insufficient', async () => {
-    await service.createRecharge(mainUser, rechargePayload({ paidAmount: 100, giftAmount: 0 }), 'replace-lot')
+    await service.createRecharge(otherMainUser, rechargePayload({ paidAmount: 100, giftAmount: 0 }), 'replace-lot')
     const memberId = prisma.members[0].id
     const prepaidInputs = {
       ...consumptionInput().nextInputs as object,

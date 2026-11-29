@@ -14,6 +14,7 @@ export type LabSampleChangePatch = {
   payerCustomer?: PayerCustomerChange
   price?: number | null
   paymentStatus?: SamplePaymentStatus | ''
+  prepaidMember?: { memberId: string; phone: string }
   elementNote?: string
 } & Partial<Record<LabSampleChangeRawField, number | null>>
 

@@ -130,6 +130,7 @@ async function confirmWithdrawal(row: LabSampleChangeRequestSummary) {
 }
 
 function sourceFieldValue(detail: LabSampleChangeRequestDetail, field: string) {
+  if (field === 'prepaidMember') return detail.sourceSnapshot.inputs.prepaidMemberPhone
   if (field === 'payerCustomer') {
     return {
       customerIds: detail.sourceSnapshot.inputs.customerIds || [],
@@ -154,6 +155,7 @@ function formatValue(value: unknown) {
   if (value === null || value === undefined || value === '') return '空'
   if (typeof value === 'object') {
     const record = value as Record<string, unknown>
+    if (typeof record.memberId === 'string' && typeof record.phone === 'string') return record.phone
     if (typeof record.customerText === 'string' && record.customerText) return record.customerText
     return Object.values(record).flatMap((item) => Array.isArray(item) ? item : [item]).filter(Boolean).join('、') || '空'
   }

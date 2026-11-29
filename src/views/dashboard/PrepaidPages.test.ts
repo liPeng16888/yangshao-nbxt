@@ -30,6 +30,7 @@ const api = vi.hoisted(() => ({
   createSharedPrepaidEventSource: vi.fn(),
   isSharedPrepaidTerminalAuthError: vi.fn(),
   getPrepaidMembers: vi.fn(),
+  listPrepaidRechargeMembers: vi.fn(),
   lookupPrepaidMember: vi.fn(),
   getPrepaidMemberDetail: vi.fn(),
   getPrepaidRecharges: vi.fn(),
@@ -53,7 +54,7 @@ const accountB = { id: 'front-2', account: 'owner-b', username: '主账号 B', d
 const actorB = { id: 'sub-2', account: 'sub-b', username: '子账号 B', displayRemark: null }
 
 const recharge: PrepaidRechargeRow = {
-  id: 'recharge-1', memberId: 'member-1', phone: '13800000000',
+  id: 'recharge-1', memberId: 'member-1', phone: '13800000000', customerName: '春山化验',
   ownerFrontendUserId: 'front-1', ownerAccount: 'owner-a', ownerUsername: '主账号 A',
   actorUserId: 'front-1', actorAccount: 'owner-a', actorUsername: '主账号 A',
   rechargeDate: '2026-08-01', paidAmount: 1000, giftAmount: 100, totalAmount: 1100,
@@ -188,11 +189,47 @@ beforeEach(() => {
     remark: null, reversedAt: null, createdAt: '2026-08-12T06:07:08.000Z'
   })
   api.reversePrepaidRecharge.mockResolvedValue({})
+  api.listPrepaidRechargeMembers.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 })
   api.reversePrepaidConsumption.mockResolvedValue({})
   vi.spyOn(ElMessageBox, 'prompt').mockResolvedValue({ value: '样品作废', action: 'confirm' } as never)
 })
 
 describe('PrepaidRechargePage', () => {
+  it.each([
+    ['recharge-phone', '8000', { phone: '8000', pageSize: 20 }],
+    ['recharge-customer-name', '春山', { customerName: '春山', pageSize: 20 }]
+  ])('fills both fields when selecting a suggestion from %s', async (testId, query, expectedQuery) => {
+    api.listPrepaidRechargeMembers.mockResolvedValue({
+      items: [{ id: 'member-1', phone: '13800000000', customerName: '春山化验' }],
+      total: 1, page: 1, pageSize: 20
+    })
+    const { wrapper } = mountPage(PrepaidRechargePage)
+    await input(wrapper, testId).trigger('focus')
+    await input(wrapper, testId).setValue(query)
+    const option = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((element) => element.textContent?.includes('春山化验 · 13800000000'))
+    await vi.waitFor(() => expect(option()).toBeDefined())
+    option()?.click()
+    await nextTick()
+
+    expect(api.listPrepaidRechargeMembers).toHaveBeenCalledWith(expectedQuery)
+    expect(input(wrapper, 'recharge-phone').element).toHaveProperty('value', '13800000000')
+    expect(input(wrapper, 'recharge-customer-name').element).toHaveProperty('value', '春山化验')
+    wrapper.unmount()
+  })
+
+  it('requires a customer name before creating a recharge', async () => {
+    const { wrapper } = mountPage(PrepaidRechargePage)
+    await input(wrapper, 'recharge-phone').setValue('13800000000')
+    await input(wrapper, 'recharge-paid').setValue('100')
+    await input(wrapper, 'recharge-gift').setValue('0')
+    await wrapper.get('[data-testid="recharge-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('请输入客户名称')
+    expect(api.createPrepaidRecharge).not.toHaveBeenCalled()
+  })
+
   it('renders the approved required amount fields and accepts a required gift amount of zero', async () => {
     const { wrapper } = mountPage(PrepaidRechargePage)
     await flushPromises()
@@ -204,13 +241,14 @@ describe('PrepaidRechargePage', () => {
     expect(wrapper.text()).not.toContain('可使用次数')
 
     await input(wrapper, 'recharge-phone').setValue('138 0000-0000')
+    await input(wrapper, 'recharge-customer-name').setValue('春山化验')
     await input(wrapper, 'recharge-paid').setValue('1000')
     await input(wrapper, 'recharge-gift').setValue('0')
     await wrapper.get('[data-testid="recharge-submit"]').trigger('click')
     await flushPromises()
 
     expect(api.createPrepaidRecharge).toHaveBeenCalledWith(expect.objectContaining({
-      phone: '13800000000', paidAmount: '1000', giftAmount: '0'
+      phone: '13800000000', customerName: '春山化验', paidAmount: '1000', giftAmount: '0'
     }), expect.any(String))
     expect(wrapper.get('[data-testid="recharge-result"]').text()).toContain('充值金额 ¥1000.00')
     expect(wrapper.get('[data-testid="recharge-result"]').text()).toContain('赠送金额 ¥0.00')
@@ -295,6 +333,7 @@ describe('PrepaidRechargePage', () => {
     const { wrapper } = mountPage(PrepaidRechargePage)
     await flushPromises()
     await input(wrapper, 'recharge-phone').setValue('13800000000')
+    await input(wrapper, 'recharge-customer-name').setValue('春山化验')
     await input(wrapper, 'recharge-paid').setValue('200')
     await input(wrapper, 'recharge-gift').setValue('20')
     await wrapper.get('[data-testid="recharge-remark"]').setValue('待重试')
@@ -316,6 +355,7 @@ describe('PrepaidRechargePage', () => {
     const { wrapper } = mountPage(PrepaidRechargePage)
     await flushPromises()
     await input(wrapper, 'recharge-phone').setValue('13800000000')
+    await input(wrapper, 'recharge-customer-name').setValue('春山化验')
     await input(wrapper, 'recharge-paid').setValue('100')
     await input(wrapper, 'recharge-gift').setValue('0')
     await wrapper.get('[data-testid="recharge-submit"]').trigger('click')
@@ -327,6 +367,7 @@ describe('PrepaidRechargePage', () => {
     expect(wrapper.find('[data-testid="recharge-result"]').exists()).toBe(false)
 
     await input(wrapper, 'recharge-phone').setValue('13800000000')
+    await input(wrapper, 'recharge-customer-name').setValue('春山化验')
     await input(wrapper, 'recharge-paid').setValue('100')
     await input(wrapper, 'recharge-gift').setValue('0')
     await wrapper.get('[data-testid="recharge-submit"]').trigger('click')
@@ -337,6 +378,7 @@ describe('PrepaidRechargePage', () => {
     expect(wrapper.find('[data-testid="recharge-result"]').exists()).toBe(false)
 
     await input(wrapper, 'recharge-phone').setValue('13800000000')
+    await input(wrapper, 'recharge-customer-name').setValue('春山化验')
     await input(wrapper, 'recharge-paid').setValue('100')
     await input(wrapper, 'recharge-gift').setValue('0')
     await wrapper.get('[data-testid="recharge-submit"]').trigger('click')
@@ -347,6 +389,7 @@ describe('PrepaidRechargePage', () => {
       response: { status: 409, data: { message: '共享余额已变化' } }
     })
     await input(wrapper, 'recharge-phone').setValue('13900000000')
+    await input(wrapper, 'recharge-customer-name').setValue('春山化验')
     await input(wrapper, 'recharge-paid').setValue('200')
     await input(wrapper, 'recharge-gift').setValue('20')
     await wrapper.get('[data-testid="recharge-submit"]').trigger('click')
@@ -360,6 +403,7 @@ describe('PrepaidRechargePage', () => {
 
     api.createPrepaidRecharge.mockRejectedValueOnce(new Error('服务异常'))
     await input(wrapper, 'recharge-phone').setValue('13700000000')
+    await input(wrapper, 'recharge-customer-name').setValue('春山化验')
     await input(wrapper, 'recharge-paid').setValue('300')
     await input(wrapper, 'recharge-gift').setValue('0')
     await wrapper.get('[data-testid="recharge-submit"]').trigger('click')
@@ -390,6 +434,19 @@ describe('PrepaidRechargePage', () => {
 })
 
 describe('PrepaidCustomersPage', () => {
+  it.each([false, true])('shows signed total and owner balances on mobile=%s', async (mobile) => {
+    layoutMocks.isMobileLayout.value = mobile
+    api.getPrepaidMembers.mockResolvedValueOnce({
+      items: [{ ...member, balance: -10, ownerComposition: [{ ...member.ownerComposition[0], balance: -10 }] }],
+      total: 1, page: 1, pageSize: 20
+    })
+    const { wrapper } = mountPage(PrepaidCustomersPage)
+    await flushPromises()
+
+    expect(wrapper.get('.negative-balance').text()).toContain('¥-10.00')
+    expect(wrapper.get('.composition-list .el-tag--danger').text()).toContain('北京店 / owner-a ¥-10.00')
+  })
+
   it('shows global balance composition and immutable recharge, consumption, reversal, and audit history', async () => {
     const { wrapper } = mountPage(PrepaidCustomersPage)
     await flushPromises()

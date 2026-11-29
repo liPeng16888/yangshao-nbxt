@@ -28,6 +28,22 @@ function fixture() {
 beforeEach(() => vi.stubEnv('AI_API_KEY_SECRET', 'isolated-feishu-unit-secret-at-least-32-bytes'))
 afterEach(() => vi.unstubAllEnvs())
 describe('Independent robot configuration boundaries', () => {
+  it('backend private chat renders an automation review card without enabling it',async()=>{
+    const f=fixture(),user={...root,username:'测试管理员',account:'test'},s={id:'s',configId:'admin',revision:2,bindingId:'b',ownerId:'a',ownerIds:['a','b'],conversationId:'conversation'},ctx={s,user,ownerIds:['a','b'],grants:{},channel:{audit:{}},scope:{}}
+    const automations={confirm:vi.fn()},ai={chat:vi.fn().mockResolvedValue({conversationId:'conversation',answer:'请核对后启用',proposals:[],automationDrafts:[{id:'draft',definition:{name:'日报'},reviewText:'账号：甲、乙\n运行时间：每天 09:00\n接收位置：本人私聊'}]})}
+    const service=new FeishuService(f.prisma as never,{} as never,{isAdmin:()=>true} as never,ai as never,{} as never,automations as never),internal=service as any
+    internal.session=vi.fn().mockResolvedValue(s);internal.binding=vi.fn().mockResolvedValue({user,b:{defaultModelId:'m'}});internal.context=vi.fn().mockResolvedValue(ctx);internal.title=vi.fn().mockResolvedValue('测试后台身份');internal.assertScope=vi.fn();internal.action=vi.fn().mockResolvedValue('action-token')
+    const output=await service.handle({configId:'admin',appId:'admin-app',tenantKey:'t',openId:'o',chatId:'chat'} as never,{kind:'message',text:'每天9点发日报'} as never)
+    expect(output.some(o=>o.type==='card')).toBe(true);expect(JSON.stringify(output)).toContain('确认启用定时任务');expect(automations.confirm).not.toHaveBeenCalled();expect(ai.chat).toHaveBeenCalledWith(user,expect.objectContaining({ownerIds:['a','b']}),ctx.channel)
+  })
+  it('automation card confirmation is bound to current identity and private conversation',async()=>{
+    const f=fixture(),s={id:'s',configId:'admin',revision:2,conversationId:'c'},automations={confirm:vi.fn().mockResolvedValue({name:'日报'})}
+    const prisma={...f.prisma,aiFeishuAction:{findUnique:vi.fn().mockResolvedValue({kind:'automation-confirm',sessionId:'s',sessionRevision:2,configRevision:5,expiresAt:new Date(Date.now()+60000),targetId:'draft'})},aiAutomationDraft:{findFirst:vi.fn().mockResolvedValue({id:'draft'})}}
+    const service=new FeishuService(prisma as never,{} as never,{} as never,{} as never,{} as never,automations as never),internal=service as any
+    internal.context=vi.fn().mockResolvedValue({s,user:root,scope:{}});internal.assertScope=vi.fn()
+    await internal.click(s,'token');expect(automations.confirm).toHaveBeenCalledWith(root,'draft');expect(prisma.aiAutomationDraft.findFirst).toHaveBeenCalledWith({where:{id:'draft',actorId:'root',conversationId:'c'}})
+    automations.confirm.mockClear();prisma.aiAutomationDraft.findFirst.mockResolvedValue(null as never);await expect(internal.click(s,'token')).rejects.toThrow(/当前身份或会话/);expect(automations.confirm).not.toHaveBeenCalled()
+  })
   it('requires explicit, valid audience and masks each secret', async () => {
     const f = fixture()
     await expect(f.service.getConfig(root, 'forged' as never)).rejects.toThrow(/前端机器人/)

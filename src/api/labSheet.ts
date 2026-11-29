@@ -1,5 +1,7 @@
 import request, { useMocks } from '@/utils/request'
 import { readAccessGuardSessions, selectAccessGuardGrant } from '@/api/accessGuard'
+import type { AccessGuardFeature } from '@/router/guards'
+import type { SampleCustomerRole } from '@/utils/sampleCustomers'
 import type {
   CreateSampleRetestsPayload,
   DeleteSampleRetestPayload,
@@ -22,6 +24,7 @@ import {
   mockLabSheetByDate,
   mockSaveSampleBlock,
   mockSaveSampleRetest,
+  mockSearchLabCustomerHistory,
   mockUpdateParameters,
   mockVoidSampleRetest
 } from '@/mocks/db'
@@ -121,12 +124,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function getMockCompletedSampleAccess(): MockSampleRetestAccess {
+  return getMockSampleAccess('COMPLETED_SAMPLE_DATA')
+}
+
+function getMockSampleAccess(feature: AccessGuardFeature): MockSampleRetestAccess {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem('ys_mock_access_guard_groups') || '[]')
     const groups = Array.isArray(parsed) ? parsed : []
     const group = groups.find((value): value is Record<string, unknown> => {
       if (!isRecord(value) || !Array.isArray(value.features)) return false
-      return value.enabled === true && value.features.includes('COMPLETED_SAMPLE_DATA')
+      return value.enabled === true && value.features.includes(feature)
     })
     if (!group || typeof group.id !== 'string' || typeof group.grantVersion !== 'number') {
       return { protected: false, allowed: true }
@@ -137,12 +144,21 @@ export function getMockCompletedSampleAccess(): MockSampleRetestAccess {
       session.grantVersion === group.grantVersion &&
       session.token &&
       (session.expiresAt || 0) > Date.now() &&
-      session.features?.includes('COMPLETED_SAMPLE_DATA')
+      session.features?.includes(feature)
     )
     return { protected: true, allowed }
   } catch {
     return { protected: false, allowed: true }
   }
+}
+
+export async function searchLabCustomerHistory(role: SampleCustomerRole, keyword: string): Promise<string[]> {
+  if (useMocks) return mockSearchLabCustomerHistory(role, keyword, getMockSampleAccess('HISTORICAL_DATES').allowed)
+  const grant = selectAccessGuardGrant(readAccessGuardSessions(), 'HISTORICAL_DATES')
+  return request.get('/lab-sheets/customer-history', {
+    params: { role, keyword },
+    headers: grant ? { 'X-YS-Historical-Access-Grant': grant } : undefined
+  })
 }
 
 export async function getCurrentLabSheet(): Promise<LabSheet> {

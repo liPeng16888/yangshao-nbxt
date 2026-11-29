@@ -167,6 +167,12 @@ export class CreateSharedPrepaidRechargeDto implements CreateRechargePayload {
   phone!: string
 
   @Transform(({ value }) => trim(value))
+  @IsString({ message: '客户名称必须为文本' })
+  @IsNotEmpty({ message: '请填写客户名称' })
+  @MaxLength(100, { message: '客户名称不能超过 100 个字符' })
+  customerName!: string
+
+  @Transform(({ value }) => trim(value))
   @IsString({ message: '充值日期必须为文本' })
   @Matches(BUSINESS_DATE_PATTERN, { message: '充值日期必须为 YYYY-MM-DD 格式' })
   rechargeDate!: string
@@ -216,6 +222,14 @@ export class SharedPrepaidMemberQueryDto {
   @IsString({ message: '手机号筛选必须为文本' })
   @IsSharedPrepaidPhone(true)
   phone?: string
+}
+
+export class SharedPrepaidRechargeMemberQueryDto extends SharedPrepaidMemberQueryDto {
+  @Transform(({ value }) => trim(value))
+  @IsOptional()
+  @IsString({ message: '客户名称筛选必须为文本' })
+  @MaxLength(100, { message: '客户名称不能超过 100 个字符' })
+  customerName?: string
 }
 
 export class SharedPrepaidMemberDetailQueryDto {

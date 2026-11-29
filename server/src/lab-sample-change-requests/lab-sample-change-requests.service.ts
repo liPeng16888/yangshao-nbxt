@@ -8,7 +8,8 @@ import { calculateResults, hasVisibleSampleBlockInput } from '../common/lab'
 import { samplePayerName } from '../common/sample-payer'
 import { LabCellChangeService } from '../lab-sheets/lab-cell-change.service'
 import { PrismaService } from '../prisma/prisma.service'
-import { applyRequestedChanges, diffChangedInputs, normalizeRequestedChanges, type RequestedLabSampleChanges } from './lab-sample-change-fields'
+import { SharedPrepaidLedgerService } from '../shared-prepaid/shared-prepaid-ledger.service'
+import { applyRequestedChanges, changesPrepaidPayment, diffChangedInputs, normalizeRequestedChanges, type RequestedLabSampleChanges } from './lab-sample-change-fields'
 import type {
   AdminLabSampleChangeRequestQueryDto,
   ApproveLabSampleChangeRequestDto,
@@ -74,6 +75,7 @@ type SettlementEffect = {
 }
 
 const FIELD_LABELS: Record<string, string> = {
+  prepaidMember: '预存款会员',
   sampleNumber: '样品编号', payerCustomer: '付款客户', price: '价格', paymentStatus: '付款状态', elementNote: '元素备注',
   ironRaw: '铁', siliconRaw: '硅', siliconAdjust: '硅调整', aluminumRaw: '铝', aluminumAdjust: '铝调整',
   sulfur: '硫', densityRaw: '密度', whiteness: '白度', calciumRaw: '钙', magnesiumRaw: '镁', carbon: '碳',
@@ -91,7 +93,8 @@ export class LabSampleChangeRequestsService {
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
     private readonly adminAccess: AdminAccessService,
-    private readonly cellChanges: LabCellChangeService
+    private readonly cellChanges: LabCellChangeService,
+    private readonly sharedPrepaid: SharedPrepaidLedgerService
   ) {}
 
   async createForFrontend(user: CurrentUser, dto: CreateLabSampleChangeRequestDto, grants: FrontendGrants) {
@@ -112,6 +115,15 @@ export class LabSampleChangeRequestsService {
     const nextInputs = applyRequestedChanges(sourceInputs, canonicalChanges, canonicalChanges.payerCustomer?.customers || [])
     const changedFields = diffChangedInputs(sourceInputs, nextInputs).filter((field) => this.isRequestedInputField(field, canonicalChanges))
     if (!Object.keys(canonicalChanges).length || !changedFields.length) throw new BadRequestException('请至少修改一项内容')
+    if (changesPrepaidPayment(sourceInputs, nextInputs)) {
+      const tuple = this.sharedPrepaid.validateConsumptionTuple(nextInputs)
+      if (tuple) {
+        const member = await this.prisma.sharedPrepaidMember.findUnique({
+          where: { phone: tuple.phone }, select: { id: true }
+        })
+        if (member?.id !== tuple.memberId) throw new BadRequestException('预存款会员与手机号不匹配，请重新选择')
+      }
+    }
 
     const baseUpdatedAt = new Date(dto.baseUpdatedAt)
     if (Number.isNaN(baseUpdatedAt.getTime()) || baseUpdatedAt.getTime() !== block.updatedAt.getTime()) {
@@ -230,7 +242,7 @@ export class LabSampleChangeRequestsService {
     dto: ReviewDto<ApproveLabSampleChangeRequestDto>
   ) {
     const reviewRemark = this.optionalReviewRemark(dto)
-    return this.prisma.$transaction(async (tx) => {
+    const { detail, prepaidMutation } = await this.prisma.$transaction(async (tx) => {
       const request = await this.lockAndLoadRequest(tx, id)
       await this.lockAndAssertReviewAccess(tx, admin, request.frontendUserId)
       this.assertPending(request)
@@ -264,6 +276,20 @@ export class LabSampleChangeRequestsService {
         oldValue: currentInputs[field] ?? null,
         newValue: nextInputs[field] ?? null
       }))
+
+      const prepaidMutation = changesPrepaidPayment(currentInputs, nextInputs)
+        ? await this.sharedPrepaid.syncSampleConsumption(tx, {
+            sheetId: request.sheetId,
+            sampleBlockId: block.id,
+            sampleIndex: block.index,
+            sheetDate: request.date,
+            consumingFrontendUserId: request.frontendUserId,
+            actorUserId: admin.id,
+            oldInputs: currentInputs,
+            nextInputs,
+            idempotencyKey: `historical-sample-change:${request.id}`
+          })
+        : null
 
       await tx.sampleBlock.update({
         where: { id: block.id },
@@ -311,12 +337,17 @@ export class LabSampleChangeRequestsService {
         }
       })
       return {
-        ...this.toDetail(approved),
-        previewResults: results,
-        actualResults: results,
-        settlementEffects
+        detail: {
+          ...this.toDetail(approved),
+          previewResults: results,
+          actualResults: results,
+          settlementEffects
+        },
+        prepaidMutation
       }
     })
+    if (prepaidMutation) this.sharedPrepaid.publishConsumptionMutation(prepaidMutation, admin.id)
+    return detail
   }
 
   async rejectForAdmin(
@@ -582,6 +613,7 @@ export class LabSampleChangeRequestsService {
   }
 
   private isRequestedInputField(field: string, changes: RequestedLabSampleChanges) {
+    if (field === 'prepaidMemberId' || field === 'prepaidMemberPhone') return Boolean(changes.prepaidMember)
     if (field === 'customerId' || field === 'customerIds' || field === 'customers' || field === 'customerText') return Boolean(changes.payerCustomer)
     return field in changes
   }

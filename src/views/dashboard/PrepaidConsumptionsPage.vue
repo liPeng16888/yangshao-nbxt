@@ -78,7 +78,7 @@
 
       <div v-if="isMobileLayout" class="mobile-consumption-list" aria-live="polite">
         <article v-for="row in store.consumptionsPage.items" :key="row.id" data-testid="mobile-consumption-card" class="mobile-consumption-card">
-          <header><div><strong>{{ row.phoneSnapshot }}</strong><p>{{ row.sampleNumberSnapshot || '无样品编号' }} · {{ row.sampleCountSnapshot }} 个样品</p></div><el-tag :type="row.kind === 'REVERSAL' ? 'info' : 'success'">{{ row.kind === 'REVERSAL' ? '冲正流水' : '消费' }}</el-tag></header>
+          <header><div><strong>{{ row.phoneSnapshot }}</strong><p>{{ row.customerName || '未填写名称' }}</p><p>{{ row.sampleNumberSnapshot || '无样品编号' }} · {{ row.sampleCountSnapshot }} 个样品</p></div><el-tag :type="row.kind === 'REVERSAL' ? 'info' : 'success'">{{ row.kind === 'REVERSAL' ? '冲正流水' : '消费' }}</el-tag></header>
           <div class="mobile-consumption-summary"><span>消费金额<strong>¥{{ prepaidMoney(row.amount) }}</strong></span><span>跨账号应转<strong>¥{{ prepaidMoney(payableTotal(row)) }}</strong></span></div>
           <p>充值来源 {{ sourceOwnerLabels(row) }}</p><p>消费账号 {{ prepaidAccountLabel(row.consumingFrontendUser) }}</p><p>{{ row.sheetDate }} · {{ prepaidFormatElements(row.elementsSnapshot) }} · {{ rowStatus(row) }}</p>
           <button data-testid="mobile-consumption-toggle" class="mobile-touch-target mobile-consumption-toggle" type="button" :aria-expanded="expandedConsumptionId === row.id" @click="toggleConsumption(row.id)">{{ expandedConsumptionId === row.id ? '收起审计明细' : '展开审计明细' }}</button>
@@ -106,6 +106,7 @@
                 <span>样品块 {{ row.sampleBlockId }}</span>
                 <span>样品序号 {{ row.sampleIndex + 1 }}</span>
                 <span>会员手机快照 {{ row.phoneSnapshot }}</span>
+                <span>客户名称 {{ row.customerName || '未填写名称' }}</span>
               </div>
 
               <h3>充值来源、分摊本金/赠送与精确应转值</h3>
@@ -155,6 +156,9 @@
           </template>
         </el-table-column>
         <el-table-column prop="phoneSnapshot" label="会员手机号" width="145" />
+        <el-table-column label="客户名称" min-width="135" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.customerName || '—' }}</template>
+        </el-table-column>
         <el-table-column label="类型" width="95"><template #default="{ row }">{{ row.kind === 'REVERSAL' ? '冲正流水' : '消费' }}</template></el-table-column>
         <el-table-column align="right" label="消费金额" width="115"><template #default="{ row }">¥{{ prepaidMoney(row.amount) }}</template></el-table-column>
         <el-table-column label="本流水跨账号应转" width="150"><template #default="{ row }">¥{{ prepaidMoney(payableTotal(row)) }}</template></el-table-column>

@@ -17,6 +17,13 @@ export function buildSampleChangePatch(source: SampleBlock, draft: LabSampleInpu
   if (normalizedNumber(source.inputs.price) !== price) changes.price = price
   const paymentStatus = normalizedPaymentStatus(draft.paymentStatus)
   if (normalizedPaymentStatus(source.inputs.paymentStatus) !== paymentStatus) changes.paymentStatus = paymentStatus
+  if (paymentStatus === '预存款' && draft.prepaidMemberId && draft.prepaidMemberPhone && (
+    source.inputs.paymentStatus !== '预存款' ||
+    draft.prepaidMemberId !== source.inputs.prepaidMemberId ||
+    draft.prepaidMemberPhone !== source.inputs.prepaidMemberPhone
+  )) {
+    changes.prepaidMember = { memberId: draft.prepaidMemberId, phone: draft.prepaidMemberPhone }
+  }
   const elementNote = normalizedText(draft.elementNote)
   if (normalizedText(source.inputs.elementNote) !== elementNote) changes.elementNote = elementNote
   const sourcePayer = payerValue(source.inputs)
@@ -40,7 +47,7 @@ export function sampleChangeDiffRows(source: SampleBlock, draft: LabSampleInput)
       field: typedField,
       label: labSampleChangeFieldLabels[typedField],
       oldValue: payer ? payerValue(source.inputs) : normalizedFieldValue(source.inputs, typedField),
-      newValue: payer ? payerValue(draft) : patch[typedField]
+      newValue: payer ? payerValue(draft) : typedField === 'prepaidMember' ? patch.prepaidMember?.phone : patch[typedField]
     }
   })
 }
@@ -91,6 +98,7 @@ function normalizedNumber(value: unknown) {
 }
 
 function normalizedFieldValue(inputs: LabSampleInput, field: keyof LabSampleChangePatch) {
+  if (field === 'prepaidMember') return normalizedText(inputs.prepaidMemberPhone)
   if (field === 'sampleNumber' || field === 'elementNote') return normalizedText(inputs[field])
   if (field === 'paymentStatus') return normalizedPaymentStatus(inputs[field])
   return normalizedNumber(inputs[field as keyof LabSampleInput])

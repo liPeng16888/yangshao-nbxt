@@ -307,6 +307,7 @@ const GrossDirectionTable = defineComponent({
             ]),
             h('span', `状态 ${payableStatusLabel(row.status)}`),
             h('span', `会员 ${row.consumption.phoneSnapshot}`),
+            h('span', `客户名称 ${row.consumption.customerName || '未填写名称'}`),
             h('span', `样品编号 ${row.consumption.sampleNumberSnapshot || '无信息'}`),
             h('span', `样品数量 ${row.consumption.sampleCountSnapshot}`),
             h('span', `检测元素 ${prepaidFormatElements(row.consumption.elementsSnapshot)}`),

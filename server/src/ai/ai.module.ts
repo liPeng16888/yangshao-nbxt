@@ -24,6 +24,11 @@ import { AdminFeishuController, FeishuController } from './feishu/feishu.control
 import { FeishuService } from './feishu/feishu.service'
 import { FeishuTransportFactory } from './feishu/feishu.transport'
 import { FeishuRuntime } from './feishu/feishu.runtime'
+import { AutomationController } from './automation/automation.controller'
+import { AutomationService } from './automation/automation.service'
+import { AutomationRuntime } from './automation/automation.runtime'
+import { AutomationReportService } from './automation/automation-report.service'
+import { AutomationFeishuService } from './automation/automation-feishu.service'
 
-@Module({ imports: [AuthModule, AdminModule, LabSheetsModule, TenantRealtimeModule, EmployeeAttendanceModule, MedicineInventoryModule, FinanceModule, SharedPrepaidModule, CalculationDraftModule, FrontendPreferencesModule, BlacklistModule, CustomerOverviewModule], controllers: [AiController, AdminAiController, AdminFeishuController, FeishuController], providers: [FeishuService, FeishuTransportFactory, FeishuRuntime, AiService, AiConfigService, AiAccessService, AiBusinessService, AiDataService, AiReadService, AiOperationService] })
+@Module({ imports: [AuthModule, AdminModule, LabSheetsModule, TenantRealtimeModule, EmployeeAttendanceModule, MedicineInventoryModule, FinanceModule, SharedPrepaidModule, CalculationDraftModule, FrontendPreferencesModule, BlacklistModule, CustomerOverviewModule], controllers: [AiController, AdminAiController, AdminFeishuController, FeishuController, AutomationController], providers: [FeishuService, FeishuTransportFactory, FeishuRuntime, AiService, AiConfigService, AiAccessService, AiBusinessService, AiDataService, AiReadService, AiOperationService, AutomationService, AutomationRuntime, AutomationReportService, AutomationFeishuService] })
 export class AiModule {}

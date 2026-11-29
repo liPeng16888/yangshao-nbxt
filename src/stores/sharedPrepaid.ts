@@ -83,6 +83,7 @@ type SharedPrepaidMutation =
 const emptyPage = <T>(): PrepaidPage<T> => ({ items: [], total: 0, page: 1, pageSize: 20 })
 const emptyRechargeDraft = (): CreatePrepaidRechargePayload => ({
   phone: '',
+  customerName: '',
   rechargeDate: '',
   paidAmount: '',
   giftAmount: '',
@@ -367,6 +368,11 @@ export const useSharedPrepaidStore = defineStore('sharedPrepaid', () => {
     return runLatest('members:lab-lookup', 'members', () => prepaidApi.lookupLabPrepaidMember(phone), () => undefined)
   }
 
+  async function listLabMembers(query: PrepaidMemberQuery) {
+    return runLatest('members:lab-list', 'members', () => prepaidApi.listLabPrepaidMembers(query), () => undefined)
+  }
+
+
   async function loadMemberDetail(
     id: string,
     page: 'members' | 'consumptions' = 'members'
@@ -595,7 +601,11 @@ export const useSharedPrepaidStore = defineStore('sharedPrepaid', () => {
     payload: CreatePrepaidRechargePayload = rechargeDraft.value,
     idempotencyKey?: string
   ) {
-    const requestPayload = { ...payload, phone: prepaidNormalizePhone(payload.phone) }
+    const requestPayload = {
+      ...payload,
+      phone: prepaidNormalizePhone(payload.phone),
+      customerName: payload.customerName.trim()
+    }
     return mutate('recharges', 'createRecharge', idempotencyKey, (key) => (
       prepaidApi.createPrepaidRecharge(requestPayload, key)
     ), (_result, isLatestInvocation) => {
@@ -605,6 +615,7 @@ export const useSharedPrepaidStore = defineStore('sharedPrepaid', () => {
       }
     }, canonicalJson({
       phone: requestPayload.phone,
+      customerName: requestPayload.customerName,
       rechargeDate: requestPayload.rechargeDate.trim(),
       paidAmount: canonicalMoney(requestPayload.paidAmount),
       giftAmount: canonicalMoney(requestPayload.giftAmount),
@@ -908,6 +919,7 @@ export const useSharedPrepaidStore = defineStore('sharedPrepaid', () => {
     loadMembers,
     lookupMember,
     lookupLabMember,
+    listLabMembers,
     loadMemberDetail,
     loadMoreMemberHistory,
     loadRecharges,

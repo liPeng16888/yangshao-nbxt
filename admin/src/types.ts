@@ -63,6 +63,7 @@ export type AdminLabSampleRequestedChanges = {
   payerCustomer?: { customerIds: string[]; customerText: string }
   price?: number | null
   paymentStatus?: string
+  prepaidMember?: { memberId: string; phone: string }
   elementNote?: string
 } & Partial<Record<AdminLabSampleChangeRawField, number | null>>
 

@@ -15,6 +15,7 @@ import TodoPage from './views/TodoPage.vue'
 import EmployeeAttendancePage from './views/EmployeeAttendancePage.vue'
 import SharedPrepaidReadOnlyPage from './views/SharedPrepaidReadOnlyPage.vue'
 import AiSettingsPage from './views/AiSettingsPage.vue'
+import AiAutomationsPage from './views/AiAutomationsPage.vue'
 import LabTotalMonitorPage from './views/LabTotalMonitorPage.vue'
 import { financeNavigationGroups } from './config/financeNavigation'
 import { employeeAttendanceNavigation } from './config/employeeAttendanceNavigation'
@@ -66,6 +67,7 @@ export const router = createRouter({
         { path: 'abnormal', component: AbnormalRecordsPage, meta: { title: '异常记录' } },
         { path: 'accounts', component: AccountManagementPage, meta: { title: '账号管理', rootOnly: true } },
         { path: 'ai-settings', component: AiSettingsPage, meta: { title: 'AI API 配置', rootOnly: true } },
+        { path: 'ai-automations', component: AiAutomationsPage, meta: { title: 'AI 自动化' } },
         { path: 'blacklist', component: BlacklistPage, meta: { title: '客户黑名单' } }
       ]
     }

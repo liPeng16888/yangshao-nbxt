@@ -47,6 +47,9 @@ import { businessDateInBeijing, getReportRange, todayInBeijing } from '@/utils/d
 import { medicineUnitOptions, validateMedicineQuantity } from '@/utils/medicineInventory'
 import { hasLabDetectionInput } from '@/utils/sampleReport'
 import { hasRetestInput } from '@/utils/sampleRetest'
+import type { SampleCustomerRole } from '@/utils/sampleCustomers'
+import { prepaidNormalizePhone } from '@/utils/sharedPrepaidPresentation'
+import { mockLookupLabPrepaidMember } from './sharedPrepaid'
 import { getMockSharedPrepaidOwnerId, listMockSharedPrepaidIncomeRecharges } from './sharedPrepaidLedger'
 import type {
   CreateFrontendSubAccountPayload,
@@ -928,6 +931,27 @@ export async function mockLabHistory() {
   return delay(Array.from(labSheets.values()).map((sheet) => ({ id: sheet.id, date: sheet.date, readonly: sheet.readonly })))
 }
 
+export async function mockSearchLabCustomerHistory(role: SampleCustomerRole, keyword: string, canViewHistory: boolean) {
+  const query = keyword.trim().toLowerCase()
+  if (!query || query.length > 120) return []
+  const field = role === 'payer' ? 'customerText' : 'recipientCustomerText'
+  const sheets = Array.from(labSheets.values())
+    .filter((sheet) => mockLabSheetOwnerById.get(sheet.id) === currentDataOwnerId() &&
+      (canViewHistory || sheet.date === businessDateInBeijing()))
+    .sort((left, right) => right.date.localeCompare(left.date))
+  const matches = new Set<string>()
+  for (const sheet of sheets) {
+    const blocks = [...sheet.sampleBlocks].sort((left, right) => (right.updatedAt || '').localeCompare(left.updatedAt || ''))
+    for (const block of blocks) {
+      for (const value of (block.inputs[field] || '').split(/[、,\n]/).map((value) => value.trim())) {
+        if (value.toLowerCase().includes(query)) matches.add(value)
+        if (matches.size === 20) return [...matches]
+      }
+    }
+  }
+  return [...matches]
+}
+
 export async function mockListLabSampleChangeRequests(filters: LabSampleChangeRequestFilters = {}): Promise<LabSampleChangeRequestSummary[]> {
   const rows = labSampleChangeRequests
     .filter((row) => (!filters.date || row.date === filters.date) && (!filters.status || row.status === filters.status))
@@ -961,6 +985,15 @@ export async function mockCreateLabSampleChangeRequest(payload: CreateLabSampleC
     changes.payerCustomer.customerText = payerCustomers.map((customer) => customer.name).join('、')
   }
   const nextInputs = applyMockChanges(block.inputs, changes, payerCustomers)
+  if (nextInputs.paymentStatus === '预存款' && (
+    nextInputs.paymentStatus !== block.inputs.paymentStatus || nextInputs.price !== block.inputs.price || changes.prepaidMember
+  )) {
+    if (!nextInputs.prepaidMemberId || !nextInputs.prepaidMemberPhone || !(Number(nextInputs.price) > 0)) {
+      throw new Error('请选择预存款会员并填写有效扣款金额')
+    }
+    const member = await mockLookupLabPrepaidMember(nextInputs.prepaidMemberPhone)
+    if (member?.id !== nextInputs.prepaidMemberId) throw new Error('预存款会员与手机号不匹配，请重新选择')
+  }
   if (!Object.keys(changes).length || !mockInputsDiffer(block.inputs, nextInputs, changes)) {
     throw new Error('请至少修改一项内容')
   }
@@ -1023,7 +1056,7 @@ function mockLabSampleChangeSummary(row: LabSampleChangeRequestDetail): LabSampl
 }
 
 function validateMockChanges(changes: LabSampleChangePatch): LabSampleChangePatch {
-  const allowed = new Set(['sampleNumber', 'payerCustomer', 'price', 'paymentStatus', 'elementNote', ...LAB_SAMPLE_CHANGE_RAW_FIELDS])
+  const allowed = new Set(['sampleNumber', 'payerCustomer', 'price', 'paymentStatus', 'prepaidMember', 'elementNote', ...LAB_SAMPLE_CHANGE_RAW_FIELDS])
   if (!changes || typeof changes !== 'object' || Array.isArray(changes) || Object.keys(changes).some((field) => !allowed.has(field))) {
     throw new Error('修改内容无效')
   }
@@ -1040,6 +1073,14 @@ function validateMockChanges(changes: LabSampleChangePatch): LabSampleChangePatc
       normalized.paymentStatus = paymentStatus as NonNullable<LabSampleChangePatch['paymentStatus']>
     } else if (field === 'payerCustomer') {
       normalized.payerCustomer = normalizeMockPayer(value)
+    } else if (field === 'prepaidMember') {
+      if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        Object.keys(value).some((key) => key !== 'memberId' && key !== 'phone') ||
+        !('memberId' in value) || !('phone' in value) ||
+        typeof value.memberId !== 'string' || !value.memberId.trim() || typeof value.phone !== 'string') {
+        throw new Error('请选择有效的预存款会员')
+      }
+      normalized.prepaidMember = { memberId: value.memberId.trim(), phone: prepaidNormalizePhone(value.phone) }
     } else {
       if (value !== null && (typeof value !== 'number' || !Number.isFinite(value))) {
         throw new Error(`${field} 必须是有限数字或空值`)
@@ -1073,8 +1114,16 @@ function canonicalMockPayerCustomers(customerIds: string[]) {
 }
 
 function applyMockChanges(inputs: LabSampleInput, changes: LabSampleChangePatch, payerCustomers: NonNullable<LabSampleInput['customers']>): LabSampleInput {
-  const { payerCustomer, ...scalarChanges } = changes
+  const { payerCustomer, prepaidMember, ...scalarChanges } = changes
   const next = { ...clone(inputs), ...scalarChanges }
+  if (prepaidMember) {
+    if (next.paymentStatus !== '预存款') throw new Error('仅预存款费用状态可关联预存款会员')
+    next.prepaidMemberId = prepaidMember.memberId
+    next.prepaidMemberPhone = prepaidMember.phone
+  } else if (changes.paymentStatus !== undefined && (inputs.paymentStatus !== '预存款' || next.paymentStatus !== '预存款')) {
+    delete next.prepaidMemberId
+    delete next.prepaidMemberPhone
+  }
   if (payerCustomer) {
     next.customerId = payerCustomer.customerIds[0] || undefined
     next.customerIds = [...payerCustomer.customerIds]
@@ -1086,8 +1135,11 @@ function applyMockChanges(inputs: LabSampleInput, changes: LabSampleChangePatch,
 
 function mockInputsDiffer(inputs: LabSampleInput, nextInputs: LabSampleInput, changes: LabSampleChangePatch) {
   if (changes.payerCustomer && JSON.stringify(mockPayerValue(inputs)) !== JSON.stringify(changes.payerCustomer)) return true
+  if (changes.prepaidMember && (
+    inputs.prepaidMemberId !== nextInputs.prepaidMemberId || inputs.prepaidMemberPhone !== nextInputs.prepaidMemberPhone
+  )) return true
   return Object.keys(changes)
-    .filter((field) => field !== 'payerCustomer')
+    .filter((field) => field !== 'payerCustomer' && field !== 'prepaidMember')
     .some((field) => mockNormalizedValue(field, inputs[field as keyof LabSampleInput]) !== mockNormalizedValue(field, nextInputs[field as keyof LabSampleInput]))
 }
 

@@ -9,7 +9,7 @@ import {
 
 import { PrismaService } from '../prisma/prisma.service'
 import type { CurrentUser } from '../auth/current-user'
-import { normalizePrepaidPhone, normalizePrepaidPhoneSearch } from './shared-prepaid-money'
+import { availablePrepaidBalance, normalizePrepaidPhone, normalizePrepaidPhoneSearch } from './shared-prepaid-money'
 
 export interface SharedPrepaidListQuery {
   page?: number | string
@@ -83,7 +83,7 @@ interface RechargeRow {
   updatedAt: Date
   ownerFrontendUser: AccountRow
   actorUser: AccountRow
-  member?: { id: string; phone: string }
+  member?: { id: string; phone: string; customerName: string | null }
   reversedByLedger?: {
     id: string
     actorUserId: string
@@ -103,6 +103,7 @@ const accountSelect = {
 const publicMemberBaseSelect = {
   id: true,
   phone: true,
+  customerName: true,
   cachedBalance: true,
   version: true,
   createdAt: true,
@@ -129,7 +130,7 @@ const publicRechargeSelect = {
   reversedByLedgerId: true,
   createdAt: true,
   updatedAt: true,
-  member: { select: { id: true, phone: true } },
+  member: { select: { id: true, phone: true, customerName: true } },
   ownerFrontendUser: { select: accountSelect },
   actorUser: { select: accountSelect },
   reversedByLedger: {
@@ -146,6 +147,7 @@ const publicRechargeSelect = {
 const adminMemberBaseSelect = {
   id: true,
   phone: true,
+  customerName: true,
   cachedBalance: true,
   version: true,
   createdAt: true,
@@ -222,6 +224,7 @@ const consumptionListSelect = {
   sampleCountSnapshot: true,
   elementsSnapshot: true,
   phoneSnapshot: true,
+  member: { select: { customerName: true } },
   sheetDate: true,
   active: true,
   reversalOfId: true,
@@ -268,6 +271,7 @@ const adminConsumptionSummarySelect = {
   sampleCountSnapshot: true,
   elementsSnapshot: true,
   phoneSnapshot: true,
+  member: { select: { customerName: true } },
   sheetDate: true,
   active: true,
   reversalOfId: true,
@@ -315,6 +319,7 @@ const settlementConsumptionSelect = {
   id: true,
   memberId: true,
   phoneSnapshot: true,
+  member: { select: { customerName: true } },
   sampleNumberSnapshot: true,
   sampleCountSnapshot: true,
   elementsSnapshot: true,
@@ -504,7 +509,7 @@ const publicMemberLedgerSelect = {
 export class SharedPrepaidQueryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getLabMemberByPhone(phone: unknown) {
+  async getLabMemberByPhone(phone: unknown, ownerFrontendUserId: string) {
     let normalizedPhone: string
     try {
       normalizedPhone = normalizePrepaidPhone(phone)
@@ -513,13 +518,23 @@ export class SharedPrepaidQueryService {
     }
     const member = await this.prisma.sharedPrepaidMember.findUnique({
       where: { phone: normalizedPhone },
-      select: { id: true, phone: true, cachedBalance: true }
+      select: { id: true, phone: true, customerName: true, cachedBalance: true }
     })
     if (!member) return null
+    const rechargesByOwner = await this.prisma.sharedPrepaidRecharge.groupBy({
+      by: ['ownerFrontendUserId'],
+      where: { memberId: member.id, reversedAt: null },
+      _sum: { remainingAmount: true }
+    })
     return {
       id: member.id,
       phone: member.phone,
-      currentBalance: member.cachedBalance.toNumber()
+      customerName: member.customerName ?? null,
+      currentBalance: member.cachedBalance.toNumber(),
+      availableBalance: availablePrepaidBalance(
+        rechargesByOwner.map((group) => group._sum.remainingAmount ?? new Prisma.Decimal(0))
+      ).toNumber(),
+      canOverdraw: rechargesByOwner.some((group) => group.ownerFrontendUserId === ownerFrontendUserId)
     }
   }
 
@@ -537,14 +552,34 @@ export class SharedPrepaidQueryService {
     return member ? (await this.publicMemberSummaries([member]))[0] ?? null : null
   }
 
+  async listLabMembers(query: SharedPrepaidListQuery) {
+    return this.paginateMembers(query, { id: true, phone: true })
+  }
+
+  async listRechargeMembers(query: SharedPrepaidListQuery & { customerName?: string }) {
+    return this.paginateMembers(query, { id: true, phone: true, customerName: true })
+  }
+
   async listMembers(query: SharedPrepaidListQuery = {}) {
+    const page = await this.paginateMembers(query, publicMemberBaseSelect)
+    return { ...page, items: await this.publicMemberSummaries(page.items) }
+  }
+
+  private async paginateMembers<T extends Prisma.SharedPrepaidMemberSelect>(
+    query: SharedPrepaidListQuery & { customerName?: string },
+    select: T
+  ) {
     const { page, pageSize, skip } = this.pagination(query)
     const phone = this.phoneSearch(query.phone)
-    const where: Prisma.SharedPrepaidMemberWhereInput = phone ? { phone: { contains: phone } } : {}
+    const customerName = query.customerName?.trim()
+    const where: Prisma.SharedPrepaidMemberWhereInput = {
+      ...(phone ? { phone: { contains: phone } } : {}),
+      ...(customerName ? { customerName: { contains: customerName, mode: 'insensitive' } } : {})
+    }
     const [members, total] = await Promise.all([
       this.prisma.sharedPrepaidMember.findMany({
         where,
-        select: publicMemberBaseSelect,
+        select,
         orderBy: [{ phone: 'asc' }, { id: 'asc' }],
         skip,
         take: pageSize
@@ -553,7 +588,7 @@ export class SharedPrepaidQueryService {
     ])
 
     return {
-      items: await this.publicMemberSummaries(members),
+      items: members,
       total,
       page,
       pageSize
@@ -1017,13 +1052,14 @@ export class SharedPrepaidQueryService {
       return {
         id: member.id,
         phone: member.phone,
+        customerName: member.customerName ?? null,
         paidTotal: sum('paidAmount').toNumber(),
         giftTotal: sum('giftAmount').toNumber(),
         consumedTotal: new Prisma.Decimal(consumption?._sum.amount ?? 0).toNumber(),
         balance: member.cachedBalance.toNumber(),
         version: member.version,
         ownerComposition: groups
-          .filter((group) => new Prisma.Decimal(group._sum.remainingAmount ?? 0).greaterThan(0))
+          .filter((group) => group._sum.remainingAmount && !group._sum.remainingAmount.isZero())
           .sort((left, right) => left.ownerFrontendUserId.localeCompare(right.ownerFrontendUserId))
           .map((group) => {
             const owner = ownerById.get(group.ownerFrontendUserId)
@@ -1048,6 +1084,7 @@ export class SharedPrepaidQueryService {
       id: recharge.id,
       memberId: recharge.memberId,
       phone: recharge.member?.phone,
+      customerName: recharge.member?.customerName ?? null,
       ownerFrontendUserId: recharge.ownerFrontendUserId,
       ownerAccount: recharge.ownerFrontendUser.account,
       ownerUsername: recharge.ownerFrontendUser.username,
@@ -1090,10 +1127,10 @@ export class SharedPrepaidQueryService {
       reversalOf,
       allocations: directAllocations,
       payables: directPayables,
-      member: _member,
+      member,
       idempotencyKey: _idempotencyKey,
       ...publicRow
-    } = row as ConsumptionListDatabaseRow & { member?: unknown; idempotencyKey?: string }
+    } = row as ConsumptionListDatabaseRow & { idempotencyKey?: string }
     const usesReversalTarget = row.kind === SharedPrepaidConsumptionKind.REVERSAL && Boolean(reversalOf)
     const allocationRows = usesReversalTarget ? reversalOf?.allocations ?? [] : directAllocations
     const originalPayables = usesReversalTarget ? reversalOf?.payables ?? [] : []
@@ -1110,6 +1147,7 @@ export class SharedPrepaidQueryService {
     })
     return this.decimalToNumberDeep({
       ...publicRow,
+      customerName: member?.customerName ?? null,
       allocationOrigin: usesReversalTarget ? 'REVERSAL_TARGET' : 'DIRECT',
       allocationSourceConsumptionId: usesReversalTarget ? reversalOf?.id ?? row.id : row.id,
       allocations,
@@ -1323,6 +1361,7 @@ export class SharedPrepaidQueryService {
         sampleCountSnapshot: row.sampleCountSnapshot,
         elementsSnapshot: row.elementsSnapshot,
         phoneSnapshot: row.phoneSnapshot,
+        customerName: row.member?.customerName ?? null,
         sheetDate: row.sheetDate,
         active: row.active,
         reversalOfId: row.reversalOfId,
@@ -1453,13 +1492,14 @@ export class SharedPrepaidQueryService {
       return {
         id: member.id,
         phone: member.phone,
+        customerName: member.customerName ?? null,
         paidTotal: paidTotal.toNumber(),
         giftTotal: giftTotal.toNumber(),
         consumedTotal: new Prisma.Decimal(consumption?.consumedTotal ?? 0).toNumber(),
         balance: balance.toNumber(),
         version: member.version,
         ownerComposition: memberRecharges
-          .filter((group) => group._sum.remainingAmount?.greaterThan(0))
+          .filter((group) => group._sum.remainingAmount && !group._sum.remainingAmount.isZero())
           .map((group) => {
             const owner = ownerById.get(group.ownerFrontendUserId)
             const display = owner?.displayRemark || owner?.username || owner?.account || group.ownerFrontendUserId
@@ -1632,6 +1672,7 @@ export class SharedPrepaidQueryService {
         id: row.consumption.id,
         memberId: row.consumption.memberId,
         phoneSnapshot: row.consumption.phoneSnapshot,
+        customerName: row.consumption.member?.customerName ?? null,
         sampleNumberSnapshot: row.consumption.sampleNumberSnapshot,
         sampleCountSnapshot: row.consumption.sampleCountSnapshot,
         elementsSnapshot: row.consumption.elementsSnapshot,

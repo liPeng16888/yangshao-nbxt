@@ -44,9 +44,9 @@
 
       <div v-if="isMobileLayout" class="mobile-member-list" aria-live="polite">
         <article v-for="row in store.membersPage.items" :key="row.id" data-testid="mobile-member-card" class="mobile-member-card">
-          <header><strong>{{ row.phone }}</strong><strong>当前余额 ¥{{ prepaidMoney(row.balance) }}</strong></header>
+          <header><div><strong>{{ row.phone }}</strong><p>{{ row.customerName || '未填写名称' }}</p></div><strong :class="{ 'negative-balance': row.balance < 0 }">当前余额 ¥{{ prepaidMoney(row.balance) }}</strong></header>
           <div class="mobile-member-summary"><span>充值本金<strong>¥{{ prepaidMoney(row.paidTotal) }}</strong></span><span>赠送总额<strong>¥{{ prepaidMoney(row.giftTotal) }}</strong></span><span>充值合计<strong>¥{{ prepaidMoney(Number(row.paidTotal) + Number(row.giftTotal)) }}</strong></span><span>消费总额<strong>¥{{ prepaidMoney(row.consumedTotal) }}</strong></span></div>
-          <div v-if="row.ownerComposition.length" class="composition-list"><el-tag v-for="owner in row.ownerComposition" :key="owner.ownerFrontendUserId" type="info">{{ owner.ownerDisplayName }} / {{ owner.ownerAccount }} ¥{{ prepaidMoney(owner.balance) }}</el-tag></div>
+          <div v-if="row.ownerComposition.length" class="composition-list"><el-tag v-for="owner in row.ownerComposition" :key="owner.ownerFrontendUserId" :type="owner.balance < 0 ? 'danger' : 'info'">{{ owner.ownerDisplayName }} / {{ owner.ownerAccount }} ¥{{ prepaidMoney(owner.balance) }}</el-tag></div>
           <p>最近充值 {{ prepaidPreciseDateTime(row.latestRechargeTime) }}</p><p>最近消费 {{ prepaidPreciseDateTime(row.latestConsumptionTime) }}</p>
           <el-button :data-testid="`mobile-member-detail-${row.id}`" class="mobile-touch-target" type="primary" plain @click="openDetail(row.id)">查看不可变历史</el-button>
         </article>
@@ -54,15 +54,18 @@
       </div>
       <el-table v-else :data="store.membersPage.items" border v-loading="store.loadingByPage.members" empty-text="暂无预存款客户">
         <el-table-column prop="phone" label="会员手机号" width="145" />
+        <el-table-column label="客户名称" min-width="135" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.customerName || '—' }}</template>
+        </el-table-column>
         <el-table-column align="right" label="充值本金" width="120"><template #default="{ row }">¥{{ prepaidMoney(row.paidTotal) }}</template></el-table-column>
         <el-table-column label="赠送总额" width="120"><template #default="{ row }">¥{{ prepaidMoney(row.giftTotal) }}</template></el-table-column>
         <el-table-column align="right" label="充值合计" width="120"><template #default="{ row }">¥{{ prepaidMoney(Number(row.paidTotal) + Number(row.giftTotal)) }}</template></el-table-column>
         <el-table-column label="消费总额" width="120"><template #default="{ row }">¥{{ prepaidMoney(row.consumedTotal) }}</template></el-table-column>
-        <el-table-column align="right" label="当前余额" width="125"><template #default="{ row }"><strong>¥{{ prepaidMoney(row.balance) }}</strong></template></el-table-column>
+        <el-table-column align="right" label="当前余额" width="125"><template #default="{ row }"><strong :class="{ 'negative-balance': row.balance < 0 }">¥{{ prepaidMoney(row.balance) }}</strong></template></el-table-column>
         <el-table-column label="余额归属构成" min-width="240">
           <template #default="{ row }">
             <div v-if="row.ownerComposition.length" class="composition-list">
-              <el-tag v-for="owner in row.ownerComposition" :key="owner.ownerFrontendUserId" type="info">
+              <el-tag v-for="owner in row.ownerComposition" :key="owner.ownerFrontendUserId" :type="owner.balance < 0 ? 'danger' : 'info'">
                 {{ owner.ownerDisplayName }} / {{ owner.ownerAccount }} ¥{{ prepaidMoney(owner.balance) }}
               </el-tag>
             </div>
@@ -91,6 +94,7 @@
       <div class="panel__header">
         <div>
           <h2>会员详情：{{ store.selectedMember.phone }}</h2>
+          <p>客户名称 {{ store.selectedMember.customerName || '未填写名称' }}</p>
           <p class="muted">所有充值、消费、分摊和冲正都是不可变审计历史，此处不提供直接修改或删除。</p>
         </div>
       </div>
@@ -100,7 +104,7 @@
           <div><span>赠送总额</span><strong>¥{{ prepaidMoney(store.selectedMember.giftTotal) }}</strong></div>
           <div><span>充值合计</span><strong>¥{{ prepaidMoney(Number(store.selectedMember.paidTotal) + Number(store.selectedMember.giftTotal)) }}</strong></div>
           <div><span>消费总额</span><strong>¥{{ prepaidMoney(store.selectedMember.consumedTotal) }}</strong></div>
-          <div><span>当前余额</span><strong>¥{{ prepaidMoney(store.selectedMember.balance) }}</strong></div>
+          <div><span>当前余额</span><strong :class="{ 'negative-balance': store.selectedMember.balance < 0 }">¥{{ prepaidMoney(store.selectedMember.balance) }}</strong></div>
         </div>
 
         <div>
@@ -176,7 +180,7 @@
       @update:model-value="closeMobileDetail"
     >
       <div v-if="store.selectedMember" data-testid="mobile-member-detail" :aria-label="`会员 ${store.selectedMember.phone} 详情`" class="mobile-member-detail">
-        <header><h2>{{ store.selectedMember.phone }}</h2><strong>当前余额 ¥{{ prepaidMoney(store.selectedMember.balance) }}</strong></header>
+        <header><div><h2>{{ store.selectedMember.phone }}</h2><p>{{ store.selectedMember.customerName || '未填写名称' }}</p></div><strong :class="{ 'negative-balance': store.selectedMember.balance < 0 }">当前余额 ¥{{ prepaidMoney(store.selectedMember.balance) }}</strong></header>
         <div class="mobile-member-summary"><span>充值本金<strong>¥{{ prepaidMoney(store.selectedMember.paidTotal) }}</strong></span><span>赠送总额<strong>¥{{ prepaidMoney(store.selectedMember.giftTotal) }}</strong></span><span>消费总额<strong>¥{{ prepaidMoney(store.selectedMember.consumedTotal) }}</strong></span></div>
         <section><h3>充值批次</h3><article v-for="row in store.selectedMember.recharges" :key="row.id" data-testid="mobile-member-recharge" class="mobile-history-card"><strong>{{ row.isOpeningBalance ? '期初余额' : '普通充值' }} ¥{{ prepaidMoney(row.totalAmount) }}</strong><span>剩余 ¥{{ prepaidMoney(row.remainingAmount) }}</span><span>{{ row.rechargeDate }} · {{ row.reversedAt ? '已冲正' : '有效' }}</span><span>{{ row.remark || '无备注' }}</span></article></section>
         <section><h3>消费与冲正</h3><article v-for="row in store.selectedMember.consumptions" :key="row.id" data-testid="mobile-member-consumption" class="mobile-history-card"><strong>{{ row.kind === 'REVERSAL' ? '消费冲正' : '预存款消费' }} ¥{{ prepaidMoney(row.amount) }}</strong><span>{{ row.sampleNumberSnapshot }} · {{ prepaidFormatElements(row.elementsSnapshot) }}</span><span>{{ prepaidPreciseDateTime(row.createdAt) }} · {{ consumptionStatus(row) }}</span></article></section>
@@ -307,6 +311,7 @@ function ledgerKindLabel(kind: PrepaidLedgerKind) {
 .customer-filters :deep(.el-input) { width: 230px; }
 .customer-alert { margin: 14px 16px 0; }
 .composition-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.negative-balance { color: var(--ui-danger); }
 .prepaid-pagination { display: flex; justify-content: flex-end; padding: 14px 16px; }
 .detail-stack { display: grid; gap: 20px; }
 .detail-stack h3 { margin: 0 0 10px; font-size: 15px; }

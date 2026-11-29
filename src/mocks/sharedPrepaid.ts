@@ -12,6 +12,7 @@ import type {
   PrepaidMemberDetail,
   PrepaidMemberDetailQuery,
   PrepaidLabMemberLookupRow,
+  PrepaidLabMemberOption,
   PrepaidMemberQuery,
   PrepaidMemberRechargeRow,
   PrepaidMemberRow,
@@ -20,6 +21,8 @@ import type {
   PrepaidReasonPayload,
   PrepaidRechargeLotRow,
   PrepaidRechargeMutationResult,
+  PrepaidRechargeMemberOption,
+  PrepaidRechargeMemberQuery,
   PrepaidRechargeQuery,
   PrepaidRechargeRow,
   PrepaidSettlementPaymentPayload,
@@ -59,6 +62,7 @@ export interface MockPrepaidConsumptionPayload {
 interface MockMember {
   id: string
   phone: string
+  customerName: string | null
   version: number
   createdAt: string
   updatedAt: string
@@ -141,12 +145,30 @@ function normalizeSharedPrepaidPhoneSearch(value: unknown) {
 export async function mockGetPrepaidMembers(
   query: PrepaidMemberQuery = {}
 ): Promise<PrepaidPage<PrepaidMemberRow>> {
-  const phone = normalizeSharedPrepaidPhoneSearch(query.phone)
-  const rows = members
+  return paginate(filterMembers(query.phone).map(toMemberRow), query.page, query.pageSize)
+}
+
+export async function mockListLabPrepaidMembers(query: PrepaidMemberQuery): Promise<PrepaidPage<PrepaidLabMemberOption>> {
+  const page = paginate(filterMembers(query.phone), query.page, query.pageSize)
+  return { ...page, items: page.items.map(({ id, phone }) => ({ id, phone })) }
+}
+
+export async function mockListPrepaidRechargeMembers(
+  query: PrepaidRechargeMemberQuery
+): Promise<PrepaidPage<PrepaidRechargeMemberOption>> {
+  const customerName = query.customerName?.trim().toLowerCase()
+  const rows = filterMembers(query.phone).filter((member) => (
+    !customerName || member.customerName?.toLowerCase().includes(customerName)
+  ))
+  const page = paginate(rows, query.page, query.pageSize)
+  return { ...page, items: page.items.map(({ id, phone, customerName }) => ({ id, phone, customerName })) }
+}
+
+function filterMembers(value: unknown) {
+  const phone = normalizeSharedPrepaidPhoneSearch(value)
+  return members
     .filter((member) => !phone || member.phone.includes(phone))
     .sort((left, right) => left.phone.localeCompare(right.phone))
-    .map(toMemberRow)
-  return paginate(rows, query.page, query.pageSize)
 }
 
 export async function mockLookupPrepaidMember(phone: string): Promise<PrepaidMemberRow | null> {
@@ -158,7 +180,16 @@ export async function mockLookupPrepaidMember(phone: string): Promise<PrepaidMem
 export async function mockLookupLabPrepaidMember(phone: string): Promise<PrepaidLabMemberLookupRow | null> {
   const normalized = normalizeSharedPrepaidPhone(phone)
   const member = members.find((row) => row.phone === normalized)
-  return member ? { id: member.id, phone: member.phone, currentBalance: memberBalance(member.id) } : null
+  if (!member) return null
+  const balances = mockPrepaidBalancesByOwner(recharges.filter((row) => row.memberId === member.id && !row.reversedAt))
+  return {
+    id: member.id,
+    phone: member.phone,
+    customerName: member.customerName,
+    currentBalance: memberBalance(member.id),
+    availableBalance: fromCents(mockAvailablePrepaidBalance(balances)),
+    canOverdraw: balances.has(readIdentity().ownerFrontendUserId)
+  }
 }
 
 export async function mockGetPrepaidMemberDetail(
@@ -257,6 +288,7 @@ function toConsumptionListRow(row: MockConsumption): PrepaidConsumptionListRow {
   const original = row.kind === 'REVERSAL' ? consumptions.find((item) => item.id === row.reversalOfId) : undefined
   return clone({
     ...consumption,
+    customerName: requireMember(row.memberId).customerName,
     allocationOrigin: original ? 'REVERSAL_TARGET' : 'DIRECT',
     allocationSourceConsumptionId: original?.id ?? row.id,
     allocations: allocations.slice(0, 100).map((allocation) => {
@@ -310,12 +342,16 @@ export async function mockCreatePrepaidRecharge(
   identity: MockSharedPrepaidIdentity = readIdentity()
 ): Promise<PrepaidRechargeMutationResult> {
   const phone = normalizeSharedPrepaidPhone(payload.phone)
+  const customerName = typeof payload.customerName === 'string' ? payload.customerName.trim() : ''
+  if (!customerName) throw mockError(400, '请填写客户名称')
+  if (customerName.length > 100) throw mockError(400, '客户名称不能超过 100 个字符')
   const paidCents = moneyToCents(payload.paidAmount, '充值金额', true)
   const giftCents = moneyToCents(payload.giftAmount, '赠送金额')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.rechargeDate)) throw mockError(400, '充值日期格式错误')
   if (payload.isOpeningBalance && !identity.isFrontendMainAccount) throw mockError(403, '只有主账号可以录入期初余额')
   const normalizedPayload = {
     phone,
+    customerName,
     rechargeDate: payload.rechargeDate,
     paidCents,
     giftCents,
@@ -324,8 +360,12 @@ export async function mockCreatePrepaidRecharge(
   }
 
   return runIdempotent(idempotencyKey, ['CREATE_RECHARGE', identity, normalizedPayload], () => {
-    registerAccount(identity)
     const member = findOrCreateMember(phone)
+    if (member.customerName && member.customerName !== customerName) {
+      throw mockError(400, '客户名称与该手机号已登记的名称不一致，请从会员列表选择')
+    }
+    member.customerName = customerName
+    registerAccount(identity)
     const createdAt = nextTimestamp()
     const recharge: MockRecharge = {
       id: nextId(),
@@ -384,7 +424,7 @@ export async function mockRecordPrepaidConsumption(
 
   return runIdempotent(idempotencyKey, ['CREATE_CONSUMPTION', identity, normalizedPayload], () => {
     const lots = recharges
-      .filter((row) => row.memberId === member.id && !row.reversedAt && row.remainingCents > 0)
+      .filter((row) => row.memberId === member.id && !row.reversedAt)
       .sort((left, right) => (
         Number(left.ownerFrontendUserId !== identity.ownerFrontendUserId) -
         Number(right.ownerFrontendUserId !== identity.ownerFrontendUserId) ||
@@ -392,7 +432,12 @@ export async function mockRecordPrepaidConsumption(
         left.createdAt.localeCompare(right.createdAt) ||
         left.id.localeCompare(right.id)
       ))
-    if (lots.reduce((sum, row) => sum + row.remainingCents, 0) < amountCents) {
+    const balances = mockPrepaidBalancesByOwner(lots)
+    const availableBalance = mockAvailablePrepaidBalance(balances)
+    const debtLot = availableBalance < amountCents
+      ? lots.find((lot) => lot.ownerFrontendUserId === identity.ownerFrontendUserId)
+      : undefined
+    if (availableBalance < amountCents && !debtLot) {
       throw mockError(409, '会员预付余额不足', 'PREPAID_BALANCE_INSUFFICIENT')
     }
 
@@ -402,11 +447,20 @@ export async function mockRecordPrepaidConsumption(
       paidRatio: number
       exactTransferAmount: number
     }> = []
+    const plannedAmounts = new Map<MockRecharge, number>()
     let unallocated = amountCents
     for (const lot of lots) {
       if (!unallocated) break
-      const allocatedCents = Math.min(lot.remainingCents, unallocated)
+      const ownerBalance = balances.get(lot.ownerFrontendUserId)!
+      const allocatedCents = Math.min(lot.remainingCents, unallocated, ownerBalance)
+      if (allocatedCents <= 0) continue
+      plannedAmounts.set(lot, allocatedCents)
+      balances.set(lot.ownerFrontendUserId, ownerBalance - allocatedCents)
       unallocated -= allocatedCents
+    }
+    if (debtLot) plannedAmounts.set(debtLot, (plannedAmounts.get(debtLot) ?? 0) + unallocated)
+
+    for (const [lot, allocatedCents] of plannedAmounts) {
       const paidRatio = quantizeMockPositive(
         lot.paidCents / lot.totalCents,
         10,
@@ -943,6 +997,7 @@ function toSettlementPayableRead(row: PrepaidPayableRow, ownerId: string): Prepa
       id: consumption.id,
       memberId: consumption.memberId,
       phoneSnapshot: consumption.phoneSnapshot,
+      customerName: requireMember(consumption.memberId).customerName,
       sampleNumberSnapshot: consumption.sampleNumberSnapshot,
       sampleCountSnapshot: consumption.sampleCountSnapshot,
       elementsSnapshot: consumption.elementsSnapshot,
@@ -1035,19 +1090,18 @@ function assertSettlementReceiptActor(row: MockSettlement, identity: MockSharedP
 function toMemberRow(member: MockMember): PrepaidMemberRow {
   const activeRecharges = recharges.filter((row) => row.memberId === member.id && !row.reversedAt)
   const activeConsumptions = consumptions.filter((row) => row.memberId === member.id && row.active && row.kind === 'CONSUMPTION')
-  const ownerBalances = new Map<string, number>()
-  activeRecharges.forEach((row) => {
-    if (row.remainingCents > 0) ownerBalances.set(row.ownerFrontendUserId, (ownerBalances.get(row.ownerFrontendUserId) ?? 0) + row.remainingCents)
-  })
+  const ownerBalances = mockPrepaidBalancesByOwner(activeRecharges)
   return clone({
     id: member.id,
     phone: member.phone,
+    customerName: member.customerName,
     paidTotal: fromCents(activeRecharges.reduce((sum, row) => sum + row.paidCents, 0)),
     giftTotal: fromCents(activeRecharges.reduce((sum, row) => sum + row.giftCents, 0)),
     consumedTotal: round(activeConsumptions.reduce((sum, row) => sum + row.amount, 0), 2),
     balance: memberBalance(member.id),
     version: member.version,
     ownerComposition: [...ownerBalances]
+      .filter(([, cents]) => cents !== 0)
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([ownerFrontendUserId, cents]) => {
         const account = accountFor(ownerFrontendUserId)
@@ -1068,7 +1122,7 @@ function toMemberRow(member: MockMember): PrepaidMemberRow {
 
 function toRechargeRow(row: MockRecharge): PrepaidRechargeRow {
   const { idempotencyKey: _key, paidCents: _paid, giftCents: _gift, totalCents: _total, remainingCents: _remaining, ...result } = row
-  return clone(result)
+  return clone({ ...result, customerName: requireMember(row.memberId).customerName })
 }
 
 function toMemberRechargeRow(row: MockRecharge): PrepaidMemberRechargeRow {
@@ -1159,7 +1213,7 @@ function findOrCreateMember(phone: string) {
   const existing = members.find((row) => row.phone === phone)
   if (existing) return existing
   const createdAt = nextTimestamp()
-  const member = { id: nextId(), phone, version: 1, createdAt, updatedAt: createdAt }
+  const member = { id: nextId(), phone, customerName: null, version: 1, createdAt, updatedAt: createdAt }
   members.push(member)
   return member
 }
@@ -1227,6 +1281,19 @@ function memberBalance(memberId: string) {
   return fromCents(recharges
     .filter((row) => row.memberId === memberId && !row.reversedAt)
     .reduce((sum, row) => sum + row.remainingCents, 0))
+}
+
+function mockPrepaidBalancesByOwner(lots: MockRecharge[]) {
+  const balances = new Map<string, number>()
+  for (const lot of lots) {
+    const owner = lot.ownerFrontendUserId
+    balances.set(owner, (balances.get(owner) ?? 0) + lot.remainingCents)
+  }
+  return balances
+}
+
+function mockAvailablePrepaidBalance(balances: Map<string, number>) {
+  return [...balances.values()].reduce((total, balance) => total + Math.max(0, balance), 0)
 }
 
 function paginate<T>(rows: T[], pageValue?: number, pageSizeValue?: number): PrepaidPage<T> {

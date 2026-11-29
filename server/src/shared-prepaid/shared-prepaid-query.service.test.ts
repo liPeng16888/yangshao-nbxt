@@ -17,6 +17,44 @@ describe('SharedPrepaidQueryService public member reads', () => {
     version: 2, createdAt, updatedAt: createdAt
   }
 
+  it('paginates lab member choices by phone substring and reads only their IDs and phone numbers', async () => {
+    const choice = { id: 'member-2', phone: '13058881234' }
+    const findMany = vi.fn().mockResolvedValue([choice])
+    const count = vi.fn().mockResolvedValue(21)
+    const service = new SharedPrepaidQueryService({ sharedPrepaidMember: { findMany, count } } as never)
+    const controller = new SharedPrepaidController({} as never, service, {} as never)
+
+    await expect(controller.listLabMembers({ phone: '5888', page: 2 })).resolves.toEqual({
+      items: [choice], total: 21, page: 2, pageSize: 20
+    })
+    expect(findMany).toHaveBeenCalledWith({
+      where: { phone: { contains: '5888' } },
+      select: { id: true, phone: true },
+      orderBy: [{ phone: 'asc' }, { id: 'asc' }],
+      skip: 20,
+      take: 20
+    })
+    expect(count).toHaveBeenCalledWith({ where: { phone: { contains: '5888' } } })
+    expect(Reflect.getMetadata(FRONTEND_PERMISSIONS_KEY, SharedPrepaidController.prototype.listLabMembers))
+      .toEqual(['DATA_MAIN'])
+  })
+
+  it('finds recharge choices by partial customer name without exposing ledger details', async () => {
+    const choice = { id: 'member-1', phone: '13800000000', customerName: '春山化验' }
+    const findMany = vi.fn().mockResolvedValue([choice])
+    const count = vi.fn().mockResolvedValue(1)
+    const service = new SharedPrepaidQueryService({ sharedPrepaidMember: { findMany, count } } as never)
+    const controller = new SharedPrepaidController({} as never, service, {} as never)
+
+    await expect(controller.listRechargeMembers({ customerName: '春山' })).resolves.toMatchObject({ items: [choice] })
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { customerName: { contains: '春山', mode: 'insensitive' } },
+      select: { id: true, phone: true, customerName: true }
+    }))
+    expect(Reflect.getMetadata(FRONTEND_PERMISSIONS_KEY, SharedPrepaidController.prototype.listRechargeMembers))
+      .toEqual(['PREPAID_RECHARGE'])
+  })
+
   it('uses explicit base selects and fixed aggregate batches for a member page instead of loading histories', async () => {
     const memberFindMany = vi.fn().mockResolvedValue([member])
     const rechargeGroupBy = vi.fn().mockResolvedValue([{
@@ -43,7 +81,7 @@ describe('SharedPrepaidQueryService public member reads', () => {
 
     expect(memberFindMany).toHaveBeenCalledWith(expect.objectContaining({
       select: {
-        id: true, phone: true, cachedBalance: true, version: true,
+        id: true, phone: true, customerName: true, cachedBalance: true, version: true,
         createdAt: true, updatedAt: true
       },
       take: 100
@@ -107,7 +145,7 @@ describe('SharedPrepaidQueryService public member reads', () => {
     expect(memberFindUnique).toHaveBeenCalledWith({
       where: { id: member.id },
       select: {
-        id: true, phone: true, cachedBalance: true, version: true,
+        id: true, phone: true, customerName: true, cachedBalance: true, version: true,
         createdAt: true, updatedAt: true
       }
     })
@@ -283,24 +321,27 @@ describe('SharedPrepaidQueryService consumption list', () => {
       getLabMemberByPhone: vi.fn().mockResolvedValue({
         id: 'member-1',
         phone: '13800000000',
-        currentBalance: 100
+        customerName: '春山化验',
+        currentBalance: 100,
+        availableBalance: 100,
+        canOverdraw: true
       })
     }
     const controller = new SharedPrepaidController({} as never, queryService as never, {} as never)
     const handler = (SharedPrepaidController.prototype as unknown as {
-      lookupLabMember: (phone: string) => unknown
+      lookupLabMember: (phone: string, user: { dataOwnerId: string }) => unknown
     }).lookupLabMember
     const lookupLabMember = (controller as unknown as {
-      lookupLabMember: (phone: string) => Promise<unknown>
+      lookupLabMember: (phone: string, user: { dataOwnerId: string }) => Promise<unknown>
     }).lookupLabMember.bind(controller)
 
-    const result = await lookupLabMember('138 0000-0000')
+    const result = await lookupLabMember('138 0000-0000', { dataOwnerId: 'front-1' })
 
     expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe('lab-members/lookup')
     expect(Reflect.getMetadata(FRONTEND_PERMISSIONS_KEY, handler)).toEqual(['DATA_MAIN'])
-    expect(queryService.getLabMemberByPhone).toHaveBeenCalledWith('138 0000-0000')
-    expect(result).toEqual({ id: 'member-1', phone: '13800000000', currentBalance: 100 })
-    expect(Object.keys(result as object).sort()).toEqual(['currentBalance', 'id', 'phone'])
+    expect(queryService.getLabMemberByPhone).toHaveBeenCalledWith('138 0000-0000', 'front-1')
+    expect(result).toEqual({ id: 'member-1', phone: '13800000000', customerName: '春山化验', currentBalance: 100, availableBalance: 100, canOverdraw: true })
+    expect(Object.keys(result as object).sort()).toEqual(['availableBalance', 'canOverdraw', 'currentBalance', 'customerName', 'id', 'phone'])
 
     const guard = new FrontendPermissionGuard(new Reflector())
     const contextFor = (permissions: string[]) => ({
@@ -323,23 +364,37 @@ describe('SharedPrepaidQueryService consumption list', () => {
       .toEqual(['PREPAID_CUSTOMERS'])
   })
 
-  it('normalizes the lab phone and selects no member fields beyond the picker contract', async () => {
+  it('returns signed balance, spendable funds, and credit eligibility to the picker', async () => {
     const findUnique = vi.fn().mockResolvedValue({
       id: 'member-1',
       phone: '13800000000',
+      customerName: '春山化验',
       cachedBalance: new Prisma.Decimal('12.34')
     })
+    const groupBy = vi.fn().mockResolvedValue([
+      { ownerFrontendUserId: 'front-1', _sum: { remainingAmount: new Prisma.Decimal('-10') } },
+      { ownerFrontendUserId: 'front-2', _sum: { remainingAmount: new Prisma.Decimal('22.34') } }
+    ])
     const service = new SharedPrepaidQueryService({
-      sharedPrepaidMember: { findUnique }
+      sharedPrepaidMember: { findUnique },
+      sharedPrepaidRecharge: { groupBy }
     } as never)
 
-    const result = await service.getLabMemberByPhone('138 0000-0000')
+    const result = await service.getLabMemberByPhone('138 0000-0000', 'front-1')
 
     expect(findUnique).toHaveBeenCalledWith({
       where: { phone: '13800000000' },
-      select: { id: true, phone: true, cachedBalance: true }
+      select: { id: true, phone: true, customerName: true, cachedBalance: true }
     })
-    expect(result).toEqual({ id: 'member-1', phone: '13800000000', currentBalance: 12.34 })
+    expect(groupBy).toHaveBeenCalledWith({
+      by: ['ownerFrontendUserId'],
+      where: { memberId: 'member-1', reversedAt: null },
+      _sum: { remainingAmount: true }
+    })
+    expect(result).toEqual({
+      id: 'member-1', phone: '13800000000', customerName: '春山化验', currentBalance: 12.34, availableBalance: 22.34, canOverdraw: true
+    })
+    await expect(service.getLabMemberByPhone('13800000000', 'front-3')).resolves.toMatchObject({ canOverdraw: false })
   })
 
   it('matches reversed rows through their original allocation and projects original detail without double counting', async () => {

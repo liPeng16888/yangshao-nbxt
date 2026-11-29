@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common'
+import { normalizePrepaidPhone } from '../shared-prepaid/shared-prepaid-money'
 
 export const LAB_SAMPLE_CHANGE_RAW_FIELDS = [
   'ironRaw', 'siliconRaw', 'siliconAdjust', 'aluminumRaw', 'aluminumAdjust',
@@ -14,6 +15,7 @@ export type RequestedLabSampleChanges = {
   payerCustomer?: PayerCustomerChange
   price?: number | null
   paymentStatus?: '已结款' | '未结款' | '月结款' | '预存款' | ''
+  prepaidMember?: { memberId: string; phone: string }
   elementNote?: string
 } & Partial<Record<LabSampleChangeRawField, number | null>>
 
@@ -27,8 +29,14 @@ type CanonicalCustomer = {
 
 const stringFields = new Set(['sampleNumber', 'elementNote'])
 const numericFields = new Set(['price', ...LAB_SAMPLE_CHANGE_RAW_FIELDS])
-const allowedFields = new Set(['sampleNumber', 'payerCustomer', 'price', 'paymentStatus', 'elementNote', ...LAB_SAMPLE_CHANGE_RAW_FIELDS])
+const allowedFields = new Set(['sampleNumber', 'payerCustomer', 'price', 'paymentStatus', 'prepaidMember', 'elementNote', ...LAB_SAMPLE_CHANGE_RAW_FIELDS])
 const paymentStatuses = new Set(['已结款', '未结款', '月结款', '预存款', ''])
+const prepaidInputFields = ['paymentStatus', 'price', 'prepaidMemberId', 'prepaidMemberPhone']
+
+export function changesPrepaidPayment(oldInputs: Record<string, unknown>, nextInputs: Record<string, unknown>) {
+  return (oldInputs.paymentStatus === '预存款' || nextInputs.paymentStatus === '预存款') &&
+    prepaidInputFields.some((field) => !jsonEqual(oldInputs[field] ?? null, nextInputs[field] ?? null))
+}
 
 export function normalizeRequestedChanges(value: unknown): RequestedLabSampleChanges {
   if (!isRecord(value)) throw new BadRequestException('修改内容无效')
@@ -60,7 +68,19 @@ export function normalizeRequestedChanges(value: unknown): RequestedLabSampleCha
       continue
     }
 
-    changes.payerCustomer = normalizePayerCustomer(rawValue)
+    if (key === 'prepaidMember') {
+      if (!isRecord(rawValue) || Object.keys(rawValue).some((field) => field !== 'memberId' && field !== 'phone') ||
+        typeof rawValue.memberId !== 'string' || !rawValue.memberId.trim() || typeof rawValue.phone !== 'string') {
+        throw new BadRequestException('请选择有效的预存款会员')
+      }
+      try {
+        changes.prepaidMember = { memberId: rawValue.memberId.trim(), phone: normalizePrepaidPhone(rawValue.phone) }
+      } catch {
+        throw new BadRequestException('预存款会员手机号无效')
+      }
+    } else {
+      changes.payerCustomer = normalizePayerCustomer(rawValue)
+    }
   }
   return changes
 }
@@ -72,7 +92,17 @@ export function applyRequestedChanges(
 ) {
   const nextInputs: Record<string, unknown> = { ...inputs }
   for (const [field, value] of Object.entries(changes)) {
-    if (field !== 'payerCustomer') nextInputs[field] = value
+    if (field !== 'payerCustomer' && field !== 'prepaidMember') nextInputs[field] = value
+  }
+  if (changes.prepaidMember) {
+    if (nextInputs.paymentStatus !== '预存款') throw new BadRequestException('仅预存款费用状态可关联预存款会员')
+    nextInputs.prepaidMemberId = changes.prepaidMember.memberId
+    nextInputs.prepaidMemberPhone = changes.prepaidMember.phone
+  } else if (changes.paymentStatus !== undefined && (
+    inputs.paymentStatus !== '预存款' || nextInputs.paymentStatus !== '预存款'
+  )) {
+    delete nextInputs.prepaidMemberId
+    delete nextInputs.prepaidMemberPhone
   }
 
   if (changes.payerCustomer) {

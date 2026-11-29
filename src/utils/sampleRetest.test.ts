@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultLabParameters } from '@/constants/labSheetTemplate'
-import type { SampleRetest } from '@/types/labSheet'
-import {
-  enabledRetestFields,
-  hasRetestInput,
-  isRetestColumnEnabled,
-  retestGridColumns
-} from './sampleRetest'
+import { sampleRetestInputFields, type SampleRetest } from '@/types/labSheet'
+import { hasRetestInput, retestGridColumns } from './sampleRetest'
 
 const redactedRetestContract = {
   id: 'retest-redacted',
@@ -41,20 +36,6 @@ describe('sample retest shared grid mapping', () => {
     expect(redactedRetestContract).toHaveProperty('voidedAt', null)
   })
 
-  it('maps parent element selection to every required retest input', () => {
-    expect(enabledRetestFields('铁、硅、铝硅比、镁、水份、灼减')).toEqual(expect.arrayContaining([
-      'ironRaw', 'siliconRaw', 'siliconAdjust', 'aluminumRaw', 'aluminumAdjust',
-      'calciumRaw', 'magnesiumRaw', 'waterSample', 'bottleWater', 'bottleWaterSample',
-      'moisture', 'crucible', 'sampleWeight', 'burnedCrucibleSample'
-    ]))
-    expect(enabledRetestFields('铁')).not.toContain('titaniumRaw')
-  })
-
-  it('falls back to the complete calculation mapping when no parent element is selected', () => {
-    expect(enabledRetestFields('')).toHaveLength(19)
-    expect(retestGridColumns.every((column) => isRetestColumnEnabled('', column))).toBe(true)
-  })
-
   it('treats zero as entered data and never exposes difference columns', () => {
     expect(hasRetestInput({ ironRaw: 0 })).toBe(true)
     expect(hasRetestInput({ ironRaw: Number.NaN })).toBe(false)
@@ -62,7 +43,7 @@ describe('sample retest shared grid mapping', () => {
     expect(retestGridColumns.some((column) => /差值|偏差|合格/.test(column.label))).toBe(false)
   })
 
-  it('shares exactly the C through W input/result metadata with element dependencies', () => {
+  it('maps every supported input to the C through W calculation columns', () => {
     expect(retestGridColumns).toHaveLength(21)
     expect(retestGridColumns.map((column) => column.key)).toEqual([
       'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P',
@@ -78,9 +59,7 @@ describe('sample retest shared grid mapping', () => {
       inputField: 'crucible', resultField: 'burnLoss'
     })
 
-    const calcium = retestGridColumns.find((column) => column.inputField === 'calciumRaw')!
-    const siliconAdjust = retestGridColumns.find((column) => column.inputField === 'siliconAdjust')!
-    expect(isRetestColumnEnabled('镁', calcium)).toBe(true)
-    expect(isRetestColumnEnabled('A/S', siliconAdjust)).toBe(true)
+    const gridInputFields = retestGridColumns.flatMap((column) => column.inputField ? [column.inputField] : [])
+    expect(gridInputFields.sort()).toEqual([...sampleRetestInputFields].sort())
   })
 })

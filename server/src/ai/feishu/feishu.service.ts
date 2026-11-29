@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import { Prisma, type AiFeishuBinding, type AiFeishuSession } from '@prisma/client'
 import { z } from 'zod'
 import { PrismaService } from '../../prisma/prisma.service'
@@ -14,6 +14,7 @@ import type { Grants } from '../ai.catalog'
 import type { Preview } from '../ai-business.service'
 import { MAX_AI_OWNERS, normalizedOwners } from '../ai-owner-scope'
 import { feishuOwners } from './feishu-owner-scope'
+import { AutomationService } from '../automation/automation.service'
 
 const proofSchema = z.object({ proof: z.string().min(20).max(100) }).strict()
 const configSchema = z.object({ appId: z.string().trim().max(100), appSecret: z.string().trim().max(500).optional(), publicSiteUrl: z.string().trim().max(300), enabled: z.boolean() }).strict()
@@ -21,7 +22,7 @@ type Db = PrismaService | Prisma.TransactionClient
 
 @Injectable()
 export class FeishuService {
-  constructor(private readonly prisma: PrismaService, private readonly config: AiConfigService, private readonly access: AiAccessService, private readonly ai: AiService, private readonly auth: AuthService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: AiConfigService, private readonly access: AiAccessService, private readonly ai: AiService, private readonly auth: AuthService, @Optional() private readonly automations?:AutomationService) {}
   async settings(bot: FeishuBot, db: Db = this.prisma) {
     feishuBot(bot)
     return await db.aiFeishuConfig.findUnique({ where: { id: bot } }) || { id: bot, appId: '', appSecretCipher: '', publicSiteUrl: '', enabled: false, revision: 1 }
@@ -366,6 +367,12 @@ export class FeishuService {
     await this.assertScope(ctx.scope)
     await this.prisma.aiFeishuSession.updateMany({ where: { id: ctx.s.id, revision: ctx.s.revision }, data: { conversationId: response.conversationId } })
     const outputs: Outbound[] = [{ type: 'text', content: title + '\n' + response.answer, scope: ctx.scope }]
+    for(const draft of response.automationDrafts||[]){
+      const d=draft.definition
+      const content=draft.reviewText
+      if(content.length>18000){outputs.push({type:'text',content:`自动化核对内容较长，请在后台 AI 自动化页面核对后启用。草稿编号：${draft.id}`,scope:ctx.scope});continue}
+      outputs.push({...card('核对自动化任务',content,[{label:'确认启用定时任务',token:await this.action(ctx.s,'automation-confirm',draft.id)}]),scope:ctx.scope})
+    }
     for (const p of response.proposals.filter(p => p.status === 'PENDING' && new Date(p.expiresAt) > new Date())) {
       const preview = p.preview as unknown as Preview
       const content = `${markdown(title)}\n${markdown(preview.account)}\n${markdown(preview.location)}\n\n${preview.fields.map(f => `**${markdown(f.label)}**：${markdown(f.before)} → ${markdown(f.after)}`).join('\n\n')}\n\n${preview.warnings.map(markdown).join('\n')}`
@@ -411,6 +418,13 @@ export class FeishuService {
       if (!this.access.isAdmin(user)) throw new ForbiddenException('此身份不能选择其他数据账号')
       s = await this.selectOwners(s, [a.targetId!], c.revision)
       return this.selectionStatus(s)
+    }
+    if(a.kind==='automation-confirm'){
+      const ctx=await this.context(s)
+      if(!this.automations||ctx.s.revision!==a.sessionRevision||!await this.prisma.aiAutomationDraft.findFirst({where:{id:a.targetId!,actorId:ctx.user.id,conversationId:ctx.s.conversationId}}))throw new ForbiddenException('自动化草稿不属于当前身份或会话')
+      await this.assertScope(ctx.scope)
+      const task=await this.automations.confirm(ctx.user,a.targetId!)
+      return [{type:'text',content:`已启用自动化：${task.name}。可在后台 AI 自动化页面暂停、修改或查看执行记录。`,scope:ctx.scope}]
     }
     if (a.kind !== 'confirm' && a.kind !== 'reject') throw new BadRequestException('不支持的卡片操作')
     const ctx = await this.context(s)

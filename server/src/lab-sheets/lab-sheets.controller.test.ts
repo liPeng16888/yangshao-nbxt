@@ -29,7 +29,8 @@ const frontendSubUser: CurrentUser = {
 describe('LabSheetsController segmented parameter access', () => {
   const sheets = {
     applyCurrentParametersFromIndex: vi.fn().mockResolvedValue({}),
-    addSampleBlocks: vi.fn().mockResolvedValue({})
+    addSampleBlocks: vi.fn().mockResolvedValue({}),
+    searchCustomerHistory: vi.fn().mockResolvedValue([])
   }
   const retests = {
     createRetests: vi.fn().mockResolvedValue([]),
@@ -50,6 +51,17 @@ describe('LabSheetsController segmented parameter access', () => {
     retests.saveRetest.mockResolvedValue({})
     retests.deleteRetest.mockResolvedValue({})
     retests.voidRetest.mockResolvedValue({})
+  })
+
+  it.each([false, true])('scopes customer suggestions to the data owner and history authorization (%s)', async (allowed) => {
+    auth.isFeatureProtected.mockResolvedValue(true)
+    auth.hasAccessGrant.mockResolvedValue(allowed)
+    const controller = new LabSheetsController(sheets as never, auth as never, retests as never)
+
+    await controller.searchCustomerHistory(frontendSubUser, 'recipient', '8319', 'history-grant')
+
+    expect(auth.hasAccessGrant).toHaveBeenCalledWith(frontendSubUser, 'history-grant', 'HISTORICAL_DATES')
+    expect(sheets.searchCustomerHistory).toHaveBeenCalledWith('front-1', 'recipient', '8319', allowed)
   })
 
   it('passes a denied completed-sample grant to the apply service', async () => {

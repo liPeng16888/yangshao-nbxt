@@ -255,6 +255,7 @@ const SettlementLineContent = defineComponent({
         h('strong', `应转金额 ¥${money1(line.amount)}`),
         h('span', `状态 ${payableStatusLabel(line.payableStatus)}`),
         h('span', `会员 ${item.consumption.phoneSnapshot}`),
+        h('span', `客户名称 ${item.consumption.customerName || '未填写名称'}`),
         h('span', `样品编号 ${item.consumption.sampleNumberSnapshot || '无信息'}`),
         h('span', `样品数量 ${item.consumption.sampleCountSnapshot}`),
         h('span', `检测元素 ${prepaidFormatElements(item.consumption.elementsSnapshot)}`),

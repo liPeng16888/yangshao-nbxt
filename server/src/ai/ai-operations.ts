@@ -36,7 +36,7 @@ export const operations: AiOperation[] = [
   op('payroll','generate','生成工资草稿',z.object({month}).strict(),undefined,'frontend',['actions.generate']),
   op('payrollAdjustments','create','新增工资调整',adjustment),
   op('payrollAdjustments','update','修改工资调整',adjustment.omit({payrollItemId:true}).partial().strict(),'employeePayrollAdjustment'),
-  op('prepaidRecharges','create','录入预存款充值',z.object({phone:z.string().regex(/^1\d{10}$/),rechargeDate:dateSchema,paidAmount:number,giftAmount:number,isOpeningBalance:z.boolean(),remark:text.optional()}).strict()),
+  op('prepaidRecharges','create','录入预存款充值',z.object({phone:z.string().regex(/^1\d{10}$/),customerName:z.string().trim().min(1).max(100),rechargeDate:dateSchema,paidAmount:number,giftAmount:number,isOpeningBalance:z.boolean(),remark:text.optional()}).strict()),
   op('prepaidRecharges','reverse','冲正本人充值',z.object({reason:required}).strict(),'sharedPrepaidRecharge','frontend',['actions.reverse']),
   op('medicineInbounds','create','新增药品入库',z.object({occurredOn:dateSchema,name:required,unit:z.enum(['BOTTLE','LITER','MILLILITER','GRAM']),quantity:number.positive(),remark:text.optional()}).strict()),
   op('medicineOutbounds','create','新增药品出库',z.object({occurredOn:dateSchema,medicineItemId:id,quantity:number.positive(),remark:text.optional()}).strict()),

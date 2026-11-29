@@ -5,7 +5,13 @@
         <h2>标样计算</h2>
         <p class="muted">录入标样值和读数后自动计算空白、系数和反算标样。绿色为输入项，彩色结果为自动计算项。</p>
       </div>
-      <button class="mobile-standard-page__coefficient mobile-touch-target" data-testid="open-coefficient-calculation" type="button" @click="router.push('/data/coefficient')">系数计算</button>
+      <button
+        class="mobile-standard-page__coefficient mobile-touch-target"
+        data-testid="open-standard-coefficient-application"
+        type="button"
+        :disabled="disabled || applicationLoading"
+        @click="emit('openApplication')"
+      >应用系数</button>
     </section>
 
     <section
@@ -90,7 +96,6 @@
 
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
-import { useRouter } from 'vue-router'
 import {
   formatStandardNumber,
   type AluminumStandardInput,
@@ -120,15 +125,16 @@ const props = withDefaults(defineProps<{
   siliconResult: RatioStandardResult
   ironResult: RatioStandardResult
   disabled?: boolean
-}>(), { disabled: false })
+  applicationLoading?: boolean
+}>(), { disabled: false, applicationLoading: false })
 
 const emit = defineEmits<{
   resetAluminum: []
   resetSilicon: []
   resetIron: []
+  openApplication: []
 }>()
 
-const router = useRouter()
 const expanded = reactive<Record<ElementKey, boolean>>({ aluminum: false, silicon: false, iron: false })
 
 function format(value: number, precision = 3) {

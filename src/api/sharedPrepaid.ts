@@ -9,11 +9,14 @@ import type {
   PrepaidMemberDetail,
   PrepaidMemberDetailQuery,
   PrepaidLabMemberLookupRow,
+  PrepaidLabMemberOption,
   PrepaidMemberQuery,
   PrepaidMemberRow,
   PrepaidPage,
   PrepaidReasonPayload,
   PrepaidRechargeMutationResult,
+  PrepaidRechargeMemberOption,
+  PrepaidRechargeMemberQuery,
   PrepaidRechargeQuery,
   PrepaidRechargeRow,
   PrepaidSettlementPaymentPayload,
@@ -57,6 +60,13 @@ export function getPrepaidMembers(query: PrepaidMemberQuery = {}): Promise<Prepa
   return request.get('/shared-prepaid/members', { params: query })
 }
 
+export function listPrepaidRechargeMembers(
+  query: PrepaidRechargeMemberQuery
+): Promise<PrepaidPage<PrepaidRechargeMemberOption>> {
+  if (useMocks) return mock.mockListPrepaidRechargeMembers(query)
+  return request.get('/shared-prepaid/recharge-members', { params: query })
+}
+
 export function lookupPrepaidMember(phone: string): Promise<PrepaidMemberRow | null> {
   if (useMocks) return mock.mockLookupPrepaidMember(phone)
   return request.get('/shared-prepaid/members/lookup', { params: { phone } })
@@ -65,6 +75,11 @@ export function lookupPrepaidMember(phone: string): Promise<PrepaidMemberRow | n
 export function lookupLabPrepaidMember(phone: string): Promise<PrepaidLabMemberLookupRow | null> {
   if (useMocks) return mock.mockLookupLabPrepaidMember(phone)
   return request.get('/shared-prepaid/lab-members/lookup', { params: { phone } })
+}
+
+export function listLabPrepaidMembers(query: PrepaidMemberQuery): Promise<PrepaidPage<PrepaidLabMemberOption>> {
+  if (useMocks) return mock.mockListLabPrepaidMembers(query)
+  return request.get('/shared-prepaid/lab-members', { params: query })
 }
 
 export function getPrepaidMemberDetail(

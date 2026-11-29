@@ -128,7 +128,7 @@ describe('shared prepaid realtime transport', () => {
     vi.spyOn(crypto, 'randomUUID').mockImplementation(randomUUID)
     requestMocks.post.mockResolvedValue({ id: 'saved' })
     const payload: CreatePrepaidRechargePayload = {
-      phone: '13800000000', rechargeDate: '2026-08-12', paidAmount: 1000,
+      phone: '13800000000', customerName: '测试客户', rechargeDate: '2026-08-12', paidAmount: 1000,
       giftAmount: 100, isOpeningBalance: false, remark: '首次充值'
     }
 

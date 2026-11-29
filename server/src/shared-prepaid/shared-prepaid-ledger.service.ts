@@ -41,6 +41,7 @@ export interface SyncSampleConsumptionInput {
 
 export interface CreateRechargePayload {
   phone: unknown
+  customerName: unknown
   rechargeDate: unknown
   paidAmount: unknown
   giftAmount: unknown
@@ -114,6 +115,7 @@ interface TransactionMutation<T> {
 
 interface ValidatedRecharge {
   phone: string
+  customerName: string
   rechargeDate: string
   paidAmount: Prisma.Decimal
   giftAmount: Prisma.Decimal
@@ -180,6 +182,7 @@ export class SharedPrepaidLedgerService {
         ownerFrontendUserId: user.dataOwnerId,
         actorUserId: user.id,
         phone: input.phone,
+        customerName: input.customerName,
         rechargeDate: input.rechargeDate,
         paidAmount: input.paidAmount.toFixed(2),
         giftAmount: input.giftAmount.toFixed(2),
@@ -421,6 +424,7 @@ export class SharedPrepaidLedgerService {
       where: { phone: input.phone },
       create: {
         phone: input.phone,
+        customerName: input.customerName,
         createdById: user.id
       },
       update: {}
@@ -428,11 +432,14 @@ export class SharedPrepaidLedgerService {
     await tx.$queryRaw`SELECT "id" FROM "SharedPrepaidMember" WHERE "id" = ${member.id} FOR UPDATE`
     const lockedMember = await tx.sharedPrepaidMember.findUnique({
       where: { id: member.id },
-      select: { cachedBalance: true }
+      select: { cachedBalance: true, customerName: true }
     })
     if (!lockedMember) throw new NotFoundException('预存款会员不存在')
-    assertNonnegativePrepaidMoney(lockedMember.cachedBalance, '会员当前余额')
-    const balanceAfter = assertNonnegativePrepaidMoney(
+    if (lockedMember.customerName && lockedMember.customerName !== input.customerName) {
+      throw new BadRequestException('客户名称与该手机号已登记的名称不一致，请从会员列表选择')
+    }
+    assertPrepaidMoney(lockedMember.cachedBalance, '会员当前余额')
+    const balanceAfter = assertPrepaidMoney(
       lockedMember.cachedBalance.add(input.totalAmount),
       '充值后会员余额'
     )
@@ -455,6 +462,7 @@ export class SharedPrepaidLedgerService {
     const updatedMember = await tx.sharedPrepaidMember.update({
       where: { id: member.id },
       data: {
+        customerName: lockedMember.customerName ?? input.customerName,
         cachedBalance: { increment: input.totalAmount },
         version: { increment: 1 }
       }
@@ -528,8 +536,8 @@ export class SharedPrepaidLedgerService {
     const reversedAt = new Date()
     assertPositivePrepaidMoney(recharge.totalAmount, '充值批次总额')
     assertNonnegativePrepaidMoney(recharge.remainingAmount, '充值批次剩余金额')
-    assertNonnegativePrepaidMoney(recharge.member.cachedBalance, '会员当前余额')
-    const balanceAfter = assertNonnegativePrepaidMoney(
+    assertPrepaidMoney(recharge.member.cachedBalance, '会员当前余额')
+    const balanceAfter = assertPrepaidMoney(
       recharge.member.cachedBalance.sub(recharge.totalAmount),
       '充值冲正后会员余额'
     )
@@ -648,7 +656,6 @@ export class SharedPrepaidLedgerService {
       FROM "SharedPrepaidRecharge"
       WHERE "memberId" = ${tuple.memberId}
         AND "reversedAt" IS NULL
-        AND "remainingAmount" > 0
       ORDER BY "rechargeDate" ASC, "createdAt" ASC, "id" ASC
       FOR UPDATE
     `
@@ -660,8 +667,7 @@ export class SharedPrepaidLedgerService {
     const lots = await tx.sharedPrepaidRecharge.findMany({
       where: {
         memberId: tuple.memberId,
-        reversedAt: null,
-        remainingAmount: { gt: new Prisma.Decimal(0) }
+        reversedAt: null
       },
       orderBy: [{ rechargeDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       select: {
@@ -679,8 +685,8 @@ export class SharedPrepaidLedgerService {
       amount: tuple.amount,
       lots
     })
-    assertNonnegativePrepaidMoney(member.cachedBalance, '会员当前余额')
-    const balanceAfter = assertNonnegativePrepaidMoney(
+    assertPrepaidMoney(member.cachedBalance, '会员当前余额')
+    const balanceAfter = assertPrepaidMoney(
       member.cachedBalance.sub(tuple.amount),
       '消费后会员余额'
     )
@@ -729,12 +735,13 @@ export class SharedPrepaidLedgerService {
       })
     }
 
+    const lotBalances = new Map(lots.map((lot) => [lot.id, lot.remainingAmount]))
     for (const row of allocation.allocations) {
       const updated = await tx.sharedPrepaidRecharge.updateMany({
         where: {
           id: row.rechargeId,
           reversedAt: null,
-          remainingAmount: { gte: row.allocatedAmount }
+          remainingAmount: { equals: lotBalances.get(row.rechargeId)! }
         },
         data: { remainingAmount: { decrement: row.allocatedAmount } }
       })
@@ -743,8 +750,7 @@ export class SharedPrepaidLedgerService {
     const updatedMember = await tx.sharedPrepaidMember.updateMany({
       where: {
         id: member.id,
-        version: member.version,
-        cachedBalance: { gte: tuple.amount }
+        version: member.version
       },
       data: {
         cachedBalance: { decrement: tuple.amount },
@@ -803,7 +809,7 @@ export class SharedPrepaidLedgerService {
     })
   }
 
-  private publishConsumptionMutation(mutation: SharedPrepaidSampleMutation, changedById: string) {
+  publishConsumptionMutation(mutation: SharedPrepaidSampleMutation, changedById: string) {
     const updatedAt = new Date().toISOString()
     this.realtime.publish({
       module: 'consumptions',
@@ -885,13 +891,13 @@ export class SharedPrepaidLedgerService {
     if (!member) throw new NotFoundException('预存款会员不存在')
 
     assertPositivePrepaidMoney(active.amount, '消费金额')
-    assertNonnegativePrepaidMoney(member.cachedBalance, '会员当前余额')
+    assertPrepaidMoney(member.cachedBalance, '会员当前余额')
     for (const allocation of active.allocations) {
       assertPositivePrepaidMoney(allocation.allocatedAmount, '预存款分摊金额')
       if (!allocation.recharge || allocation.recharge.reversedAt) throw this.balanceVersionConflict()
       assertPositivePrepaidMoney(allocation.recharge.totalAmount, '充值批次总额')
-      assertNonnegativePrepaidMoney(allocation.recharge.remainingAmount, '充值批次剩余金额')
-      const restoredRemaining = assertNonnegativePrepaidMoney(
+      assertPrepaidMoney(allocation.recharge.remainingAmount, '充值批次剩余金额')
+      const restoredRemaining = assertPrepaidMoney(
         allocation.recharge.remainingAmount.add(allocation.allocatedAmount),
         '冲正后充值批次剩余金额'
       )
@@ -901,7 +907,7 @@ export class SharedPrepaidLedgerService {
       assertPositivePrepaidExactMoney(payable.exactAmount, '精确应转金额')
       assertPositivePrepaidSettlementMoney(payable.amount, '应转款金额')
     }
-    const balanceAfter = assertNonnegativePrepaidMoney(
+    const balanceAfter = assertPrepaidMoney(
       member.cachedBalance.add(active.amount),
       '消费冲正后会员余额'
     )
@@ -1021,7 +1027,7 @@ export class SharedPrepaidLedgerService {
     })
   }
 
-  private validateConsumptionTuple(inputs: Record<string, unknown>): ValidatedConsumptionTuple | null {
+  validateConsumptionTuple(inputs: Record<string, unknown>): ValidatedConsumptionTuple | null {
     if (inputs.paymentStatus !== '预存款') return null
     const memberId = typeof inputs.prepaidMemberId === 'string' ? inputs.prepaidMemberId.trim() : ''
     if (!memberId) throw new BadRequestException('请选择预存款会员')
@@ -1183,6 +1189,11 @@ export class SharedPrepaidLedgerService {
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : '会员手机号格式错误')
     }
+    if (typeof payload.customerName !== 'string' || !payload.customerName.trim()) {
+      throw new BadRequestException('请填写客户名称')
+    }
+    const customerName = payload.customerName.trim()
+    if (customerName.length > 100) throw new BadRequestException('客户名称不能超过 100 个字符')
 
     if (typeof payload.rechargeDate !== 'string') throw new BadRequestException('充值日期必须为文本')
     const rechargeDate = payload.rechargeDate.trim()
@@ -1206,6 +1217,7 @@ export class SharedPrepaidLedgerService {
 
     return {
       phone,
+      customerName,
       rechargeDate,
       paidAmount,
       giftAmount,

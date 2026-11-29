@@ -156,6 +156,7 @@ let loadGeneration = 0
 let detailGeneration = 0
 
 const fieldLabels: Record<string, string> = {
+  prepaidMember: '预存款会员',
   sampleNumber: '样品编号', payerCustomer: '付款客户', price: '价格', paymentStatus: '付款状态', elementNote: '元素备注',
   ironRaw: '铁', siliconRaw: '硅', siliconAdjust: '硅调整', aluminumRaw: '铝', aluminumAdjust: '铝调整',
   sulfur: '硫', densityRaw: '密度', whiteness: '白度', calciumRaw: '钙', magnesiumRaw: '镁', carbon: '碳',
@@ -289,11 +290,13 @@ async function reloadDetail() {
 }
 
 function sourceValue(request: AdminLabSampleChangeRequestDetail, field: string) {
+  if (field === 'prepaidMember') return request.sourceSnapshot.inputs.prepaidMemberPhone
   if (field === 'payerCustomer') return request.sourceSnapshot.inputs.customerText || request.sourceSnapshot.inputs.customers
   return request.sourceSnapshot.inputs[field]
 }
 
 function requestedValue(field: string, value: unknown) {
+  if (field === 'prepaidMember' && value && typeof value === 'object') return (value as { phone?: string }).phone
   if (field === 'payerCustomer' && value && typeof value === 'object') return (value as { customerText?: string }).customerText
   return value
 }
@@ -313,7 +316,7 @@ async function approve(row: AdminLabSampleChangeRequestSummary) {
   if (!beginAction(row.id, 'approve')) return
   try {
     const result = await ElMessageBox.prompt(
-      `确认同意整份申请「${row.sampleName || `第 ${row.blockIndex} 个样品`}」？申请值将直接生效，公式结果由服务端重算；受影响的已结款或部分结款月结记录可能重置为未结款。`,
+      `确认同意整份申请「${row.sampleName || `第 ${row.blockIndex} 个样品`}」？申请值将生效，公式结果将重算。涉及预存款时会扣款或冲正，受影响的月结记录可能重置为未结款。`,
       '同意样品修改申请',
       { confirmButtonText: '整份同意', cancelButtonText: '取消', inputType: 'textarea', inputPlaceholder: '可选：填写审批备注', type: 'warning' }
     )

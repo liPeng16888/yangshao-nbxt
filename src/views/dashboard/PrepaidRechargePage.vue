@@ -34,13 +34,32 @@
         <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent>
           <div class="prepaid-form-grid">
             <el-form-item label="会员手机号" prop="phone" required>
-              <el-input
+              <el-autocomplete
                 v-model="form.phone"
                 data-testid="recharge-phone"
                 inputmode="tel"
                 maxlength="20"
-                placeholder="支持输入空格或短横线"
-              />
+                placeholder="输入手机号或选择会员"
+                :fetch-suggestions="fetchPhoneSuggestions"
+                :debounce="200"
+                @input="onRechargePhoneInput"
+                @select="selectRechargeMember"
+              >
+                <template #default="{ item }">{{ item.customerName || '未填写名称' }} · {{ item.phone }}</template>
+              </el-autocomplete>
+            </el-form-item>
+            <el-form-item label="客户名称" prop="customerName" required>
+              <el-autocomplete
+                v-model="form.customerName"
+                data-testid="recharge-customer-name"
+                maxlength="100"
+                placeholder="输入客户名称或选择会员"
+                :fetch-suggestions="fetchNameSuggestions"
+                :debounce="200"
+                @select="selectRechargeMember"
+              >
+                <template #default="{ item }">{{ item.customerName || '未填写名称' }} · {{ item.phone }}</template>
+              </el-autocomplete>
             </el-form-item>
             <el-form-item label="充值金额" prop="paidAmount" required>
               <el-input v-model="form.paidAmount" data-testid="recharge-paid" inputmode="decimal" placeholder="必填，大于 0">
@@ -155,7 +174,7 @@
       </el-alert>
       <div v-if="isMobileLayout" class="mobile-prepaid-card-list" aria-live="polite">
         <article v-for="row in store.rechargesPage.items" :key="row.id" data-testid="mobile-recharge-card" class="mobile-prepaid-card">
-          <header><strong>{{ row.phone }}</strong><el-tag :type="row.isOpeningBalance ? 'warning' : 'success'">{{ row.isOpeningBalance ? '期初余额' : '普通充值' }}</el-tag></header>
+          <header><div><strong>{{ row.phone }}</strong><p>{{ row.customerName || '未填写名称' }}</p></div><el-tag :type="row.isOpeningBalance ? 'warning' : 'success'">{{ row.isOpeningBalance ? '期初余额' : '普通充值' }}</el-tag></header>
           <div class="mobile-prepaid-money-grid"><span>充值本金<strong>¥{{ prepaidMoney(row.paidAmount) }}</strong></span><span>赠送金额<strong>¥{{ prepaidMoney(row.giftAmount) }}</strong></span><span>批次总额<strong>¥{{ prepaidMoney(row.totalAmount) }}</strong></span><span>批次剩余<strong>¥{{ prepaidMoney(row.remainingAmount) }}</strong></span></div>
           <p>充值日期 {{ row.rechargeDate }} · {{ row.reversedAt ? '已冲正' : '有效' }}</p>
           <p>归属 {{ prepaidAccountLabel({ username: row.ownerUsername, account: row.ownerAccount }) }}</p>
@@ -167,6 +186,9 @@
       </div>
       <el-table v-else :data="store.rechargesPage.items" border v-loading="store.loadingByPage.recharges" empty-text="暂无充值记录">
         <el-table-column prop="phone" label="会员手机号" width="140" />
+        <el-table-column label="客户名称" min-width="135" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.customerName || '—' }}</template>
+        </el-table-column>
         <el-table-column label="记录类型" width="110">
           <template #default="{ row }"><el-tag :type="row.isOpeningBalance ? 'warning' : 'success'">{{ row.isOpeningBalance ? '期初余额' : '普通充值' }}</el-tag></template>
         </el-table-column>
@@ -210,12 +232,13 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 
+import { listPrepaidRechargeMembers } from '@/api/sharedPrepaid'
 import MobileFilterDrawer from '@/components/mobile/MobileFilterDrawer.vue'
 import { useMobileLayout } from '@/composables/useMobileLayout'
 import { useSharedPrepaidRealtimeRegistration } from '@/composables/useSharedPrepaidRealtime'
 import { useAuthStore } from '@/stores/auth'
-import { useSharedPrepaidStore } from '@/stores/sharedPrepaid'
-import type { PrepaidRechargeMutationResult, PrepaidRechargeQuery, PrepaidRechargeRow } from '@/types/sharedPrepaid'
+import { sharedPrepaidAuthSessionSignature, useSharedPrepaidStore } from '@/stores/sharedPrepaid'
+import type { PrepaidRechargeMemberOption, PrepaidRechargeMutationResult, PrepaidRechargeQuery, PrepaidRechargeRow } from '@/types/sharedPrepaid'
 import { todayInBeijing } from '@/utils/date'
 import {
   prepaidAccountLabel,
@@ -233,6 +256,7 @@ defineOptions({ name: 'PrepaidRechargePage' })
 
 interface RechargeForm {
   phone: string
+  customerName: string
   paidAmount: string
   giftAmount: string
   rechargeDate: string
@@ -253,6 +277,7 @@ const mobileFilterOpen = ref(false)
 const initialDate = todayInBeijing()
 const form = reactive<RechargeForm>({
   phone: String(store.rechargeDraft.phone || ''),
+  customerName: store.rechargeDraft.customerName || '',
   paidAmount: String(store.rechargeDraft.paidAmount || ''),
   giftAmount: String(store.rechargeDraft.giftAmount || ''),
   rechargeDate: store.rechargeDraft.rechargeDate || initialDate,
@@ -276,7 +301,7 @@ const ownerLabel = computed(() => isMainAccount.value
   : `主账号 ID ${currentOwnerId.value}`)
 const actorLabel = computed(() => prepaidAccountLabel({ username: auth.user?.username, account: auth.user?.account || auth.user?.id }))
 const hasUnsavedInput = computed(() => Boolean(
-  form.phone || form.paidAmount.trim() || form.giftAmount.trim() || form.remark.trim() ||
+  form.phone || form.customerName.trim() || form.paidAmount.trim() || form.giftAmount.trim() || form.remark.trim() ||
   form.isOpeningBalance || form.rechargeDate !== initialDate
 ))
 const rechargeFilterSummary = computed(() => {
@@ -293,6 +318,10 @@ const rules: FormRules<RechargeForm> = {
   phone: [
     { required: true, message: '请输入会员手机号', trigger: 'change' },
     { validator: (_rule, value, callback) => prepaidIsValidPhone(value) ? callback() : callback(new Error('请输入 11 位中国大陆手机号')), trigger: 'change' }
+  ],
+  customerName: [
+    { required: true, whitespace: true, message: '请输入客户名称', trigger: 'change' },
+    { max: 100, message: '客户名称不能超过 100 个字符', trigger: 'change' }
   ],
   paidAmount: [
     { required: true, message: '请输入充值金额', trigger: 'change' },
@@ -320,6 +349,45 @@ watch(form, () => {
 
 onMounted(() => void loadHistory())
 
+type MemberSearchField = 'phone' | 'customerName'
+type MemberSuggestions = (options: Array<PrepaidRechargeMemberOption & { value: string }>) => void
+const suggestionRequests = { phone: 0, customerName: 0 }
+let selectedMember: PrepaidRechargeMemberOption | null = null
+
+function fetchPhoneSuggestions(query: string, reply: MemberSuggestions) {
+  return fetchMemberSuggestions('phone', query, reply)
+}
+
+function fetchNameSuggestions(query: string, reply: MemberSuggestions) {
+  return fetchMemberSuggestions('customerName', query, reply)
+}
+
+async function fetchMemberSuggestions(field: MemberSearchField, query: string, reply: MemberSuggestions) {
+  const generation = ++suggestionRequests[field]
+  const session = sharedPrepaidAuthSessionSignature(auth.token, auth.user)
+  try {
+    const value = field === 'phone' ? prepaidNormalizePhoneSearch(query) : query.trim()
+    const result = await listPrepaidRechargeMembers({ [field]: value, pageSize })
+    if (generation !== suggestionRequests[field] || query !== form[field] ||
+      session !== sharedPrepaidAuthSessionSignature(auth.token, auth.user)) return
+    reply(result.items.map((row) => ({ ...row, value: row[field] ?? '' })))
+  } catch {
+    if (generation === suggestionRequests[field]) reply([])
+  }
+}
+
+function onRechargePhoneInput(value: string) {
+  if (!selectedMember || value === selectedMember.phone) return
+  if (form.customerName === selectedMember.customerName) form.customerName = ''
+  selectedMember = null
+}
+
+function selectRechargeMember(member: PrepaidRechargeMemberOption) {
+  selectedMember = member
+  form.phone = member.phone
+  form.customerName = member.customerName ?? ''
+}
+
 async function submitRecharge() {
   mutationError.value = ''
   lastResult.value = null
@@ -328,12 +396,18 @@ async function submitRecharge() {
     await formRef.value?.validateField('phone').catch(() => undefined)
     return
   }
+  if (!form.customerName.trim()) {
+    mutationError.value = '请输入客户名称'
+    await formRef.value?.validateField('customerName').catch(() => undefined)
+    return
+  }
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
   saving.value = true
   try {
     const result = await store.createRecharge({
       phone: prepaidNormalizePhone(form.phone),
+      customerName: form.customerName.trim(),
       paidAmount: form.paidAmount.trim(),
       giftAmount: form.giftAmount.trim(),
       rechargeDate: form.rechargeDate,
@@ -356,8 +430,9 @@ async function submitRecharge() {
 
 function resetForm() {
   lastResult.value = null
+  selectedMember = null
   Object.assign(form, {
-    phone: '', paidAmount: '', giftAmount: '', rechargeDate: todayInBeijing(), remark: '', isOpeningBalance: false
+    phone: '', customerName: '', paidAmount: '', giftAmount: '', rechargeDate: todayInBeijing(), remark: '', isOpeningBalance: false
   })
   mutationError.value = ''
   store.setRechargeDraft({ ...form })
@@ -457,7 +532,9 @@ function nonNegativeNumber(value: unknown) {
 
 <style scoped>
 .prepaid-page :deep(.el-alert) { margin-bottom: 14px; }
-.prepaid-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 14px; }
+.prepaid-form-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 14px; }
+.prepaid-form-grid :deep(.el-autocomplete),
+.prepaid-form-grid :deep(.el-date-editor) { width: 100%; }
 .prepaid-form-grid__wide { grid-column: 1 / -1; }
 .opening-balance { padding: 12px 14px; margin-bottom: 14px; background: var(--ui-warning-soft); border: 1px solid var(--ui-warning-line); border-radius: 8px; }
 .opening-balance p { margin: 4px 0 0; color: var(--ui-warning); font-size: 13px; }

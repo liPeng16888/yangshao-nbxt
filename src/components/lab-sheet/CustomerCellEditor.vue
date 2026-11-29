@@ -24,7 +24,7 @@
       @keyup.enter="handleCommit"
     >
       <el-option
-        v-for="customer in customerOptions"
+        v-for="customer in visibleCustomers"
         :key="customer.id"
         :label="formatCustomerDisplay(customer)"
         :value="customer.name"
@@ -42,6 +42,12 @@
               @click.stop.prevent="deleteSavedCustomer(customer)"
             />
           </el-tooltip>
+        </div>
+      </el-option>
+      <el-option v-for="value in visibleHistory" :key="`history:${value}`" :label="value" :value="value">
+        <div class="customer-history-suggestion">
+          <strong>{{ value }}</strong>
+          <span>历史填写</span>
         </div>
       </el-option>
     </el-select>
@@ -81,11 +87,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { checkBlacklist } from '@/api/blacklist'
 import { createCustomer, deleteCustomer, searchCustomers } from '@/api/customer'
+import { searchLabCustomerHistory } from '@/api/labSheet'
 import type { BlacklistRecord } from '@/types/blacklist'
 import type { Customer } from '@/types/customer'
 import type { LabSampleInput } from '@/types/labSheet'
@@ -111,6 +118,9 @@ const emit = defineEmits<{
 
 const selectedNames = ref<string[]>(splitCustomerText(props.modelValue))
 const customerOptions = ref<Customer[]>(props.selectedCustomers || [])
+const matchedCustomerIds = ref<Set<string> | null>(null)
+const historyMatches = ref<string[]>([])
+let searchGeneration = 0
 const customerSelectRef = ref<{ blur: () => void } | null>(null)
 const searching = ref(false)
 const isFocused = ref(false)
@@ -142,6 +152,16 @@ watch(
   { immediate: true }
 )
 
+onBeforeUnmount(() => { searchGeneration += 1 })
+
+const visibleCustomers = computed(() => {
+  const ids = matchedCustomerIds.value
+  return ids === null ? customerOptions.value : customerOptions.value.filter((customer) => ids.has(customer.id))
+})
+const visibleHistory = computed(() => {
+  const names = new Set(visibleCustomers.value.map((customer) => customer.name))
+  return historyMatches.value.filter((value) => !names.has(value))
+})
 const selectedExistingCustomers = computed(() => selectedNames.value.map(findCustomerByName).filter(Boolean) as Customer[])
 const customerRoleLabel = computed(() => props.customerRole === 'payer' ? '付款客户' : '数据发送')
 const showEmptyLabel = computed(() => !selectedNames.value.length && !isFocused.value)
@@ -253,13 +273,22 @@ async function deleteSavedCustomer(customer: Customer) {
 }
 
 async function querySearch(query: string) {
+  const generation = ++searchGeneration
+  const keyword = query.trim()
+  matchedCustomerIds.value = new Set()
+  historyMatches.value = []
   searching.value = true
-  try {
-    const data = await searchCustomers(query)
-    mergeCustomerOptions(data)
-  } finally {
-    searching.value = false
+  const [customers, history] = await Promise.allSettled([
+    searchCustomers(keyword),
+    keyword ? searchLabCustomerHistory(props.customerRole, keyword) : Promise.resolve([])
+  ])
+  if (generation !== searchGeneration) return
+  if (customers.status === 'fulfilled') {
+    mergeCustomerOptions(customers.value)
+    matchedCustomerIds.value = new Set(customers.value.map((customer) => customer.id))
   }
+  if (history.status === 'fulfilled') historyMatches.value = history.value
+  searching.value = false
 }
 
 async function handleCommit() {
@@ -400,6 +429,26 @@ function resetCreateForm() {
       color: var(--ui-danger);
       background: var(--ui-danger-soft);
     }
+  }
+}
+
+.customer-history-suggestion {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+
+  strong {
+    color: var(--ui-text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  span {
+    flex-shrink: 0;
+    color: var(--ui-text-muted);
+    font-size: 12px;
   }
 }
 

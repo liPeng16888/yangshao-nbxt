@@ -390,6 +390,34 @@ export class LabSheetsService {
     return sheets.map((sheet) => ({ ...sheet, readonly: this.isReadonlySheet(sheet) }))
   }
 
+  async searchCustomerHistory(
+    frontendUserId: string,
+    role: 'payer' | 'recipient',
+    keyword: string,
+    canViewHistory: boolean
+  ) {
+    const query = keyword.trim()
+    if (!query || query.length > 120) return []
+    const field = role === 'payer' ? 'customerText' : 'recipientCustomerText'
+    const dateScope = canViewHistory ? Prisma.empty : Prisma.sql`AND sheet.date = ${businessDateInBeijing()}`
+    const rows = await this.prisma.$queryRaw<Array<{ value: string }>>`
+      SELECT btrim(history.value) AS value
+      FROM "LabSheet" sheet
+      JOIN "SampleBlock" block ON block."sheetId" = sheet.id
+      CROSS JOIN LATERAL unnest(string_to_array(
+        replace(replace(block.inputs ->> ${field}::text, '、', ','), chr(10), ','), ','
+      )) AS history(value)
+      WHERE sheet."frontendUserId" = ${frontendUserId}
+        ${dateScope}
+        AND strpos(lower(block.inputs ->> ${field}::text), lower(${query})) > 0
+        AND strpos(lower(btrim(history.value)), lower(${query})) > 0
+      GROUP BY btrim(history.value)
+      ORDER BY max(sheet.date) DESC, max(block."updatedAt") DESC, btrim(history.value) ASC
+      LIMIT 20
+    `
+    return rows.map((row) => row.value)
+  }
+
   async ensureSheet(frontendUserId: string, date: string) {
     const existing = await this.prisma.labSheet.findUnique({
       where: { frontendUserId_date: { frontendUserId, date } },

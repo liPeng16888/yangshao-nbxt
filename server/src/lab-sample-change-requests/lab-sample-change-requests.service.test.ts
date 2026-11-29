@@ -5,6 +5,7 @@ import { validate } from 'class-validator'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createEmptyInputs, defaultLabParameters } from '../common/lab'
 import type { CurrentUser } from '../auth/current-user'
+import { SharedPrepaidLedgerService } from '../shared-prepaid/shared-prepaid-ledger.service'
 import { AdminLabSampleChangeRequestQueryDto, ApproveLabSampleChangeRequestDto, RejectLabSampleChangeRequestDto } from './dto'
 import { LabSampleChangeRequestStatus } from './lab-sample-change-request.types'
 import { LabSampleChangeRequestsService } from './lab-sample-change-requests.service'
@@ -235,7 +236,7 @@ function makeStatefulApprovalHarness(options: {
   const cellChanges = {
     record: vi.fn(async (_tx: unknown, input: unknown) => { state.logs.push(structuredClone(input)) })
   }
-  const service = new LabSampleChangeRequestsService(prisma as never, { assertAccessGrant: vi.fn() } as never, adminAccess as never, cellChanges as never)
+  const service = new LabSampleChangeRequestsService(prisma as never, { assertAccessGrant: vi.fn() } as never, adminAccess as never, cellChanges as never, {} as never)
 
   return {
     service,
@@ -258,6 +259,7 @@ describe('LabSampleChangeRequestsService frontend lifecycle', () => {
     $transaction: vi.fn(),
     sampleBlock: { findUnique: vi.fn() },
     customer: { findMany: vi.fn() },
+    sharedPrepaidMember: { findUnique: vi.fn() },
     labSampleChangeRequest: { findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn() }
   }
   const transaction = {
@@ -272,6 +274,7 @@ describe('LabSampleChangeRequestsService frontend lifecycle', () => {
   const auth = { assertAccessGrant: vi.fn() }
   const adminAccess = { getAllowedFrontendUserIds: vi.fn(), parseFrontendUserIds: vi.fn() }
   const cellChanges = { record: vi.fn() }
+  const prepaid = new SharedPrepaidLedgerService(prisma as never, {} as never)
   let service: LabSampleChangeRequestsService
 
   beforeEach(() => {
@@ -305,7 +308,27 @@ describe('LabSampleChangeRequestsService frontend lifecycle', () => {
     adminAccess.getAllowedFrontendUserIds.mockResolvedValue(['front-1'])
     adminAccess.parseFrontendUserIds.mockImplementation((value?: string | string[]) => Array.isArray(value) ? value : value ? value.split(',') : [])
     cellChanges.record.mockResolvedValue(undefined)
-    service = new LabSampleChangeRequestsService(prisma as never, auth as never, adminAccess as never, cellChanges as never)
+    service = new LabSampleChangeRequestsService(prisma as never, auth as never, adminAccess as never, cellChanges as never, prepaid as never)
+  })
+
+  it('requires a valid prepaid member at submission without writing a consumption', async () => {
+    const submitted = { ...validCreateDto(), changes: { paymentStatus: '预存款' } }
+    await expect(service.createForFrontend(frontendUser, submitted, grants)).rejects.toThrow('请选择预存款会员')
+    expect(prisma.labSampleChangeRequest.create).not.toHaveBeenCalled()
+
+    const prepaidMember = { memberId: 'member-1', phone: '13800000000' }
+    const linked = { ...submitted, changes: { ...submitted.changes, prepaidMember } }
+    prisma.sharedPrepaidMember.findUnique.mockResolvedValueOnce({ id: 'different-member' })
+    await expect(service.createForFrontend(frontendUser, linked, grants)).rejects.toThrow('预存款会员与手机号不匹配')
+    expect(prisma.labSampleChangeRequest.create).not.toHaveBeenCalled()
+
+    prisma.sharedPrepaidMember.findUnique.mockResolvedValueOnce({ id: 'member-1' })
+    const request = await service.createForFrontend(frontendUser, linked, grants)
+    expect(request.changedFieldLabels).toContain('预存款会员')
+    expect(prisma.labSampleChangeRequest.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ requestedChanges: { paymentStatus: '预存款', prepaidMember } })
+    })
+    expect(prisma.$transaction).not.toHaveBeenCalled()
   })
 
   it('creates a server-normalized pending request for a historical sample', async () => {
@@ -502,6 +525,7 @@ describe('LabSampleChangeRequestsService admin review', () => {
   const auth = { assertAccessGrant: vi.fn() }
   const adminAccess = { getAllowedFrontendUserIds: vi.fn(), parseFrontendUserIds: vi.fn() }
   const cellChanges = { record: vi.fn() }
+  const prepaid = { syncSampleConsumption: vi.fn(), publishConsumptionMutation: vi.fn() }
   let service: LabSampleChangeRequestsService
 
   beforeEach(() => {
@@ -527,7 +551,39 @@ describe('LabSampleChangeRequestsService admin review', () => {
     adminAccess.getAllowedFrontendUserIds.mockResolvedValue(['front-1'])
     adminAccess.parseFrontendUserIds.mockImplementation((value?: string | string[]) => Array.isArray(value) ? value : value ? value.split(',') : [])
     cellChanges.record.mockResolvedValue(undefined)
-    service = new LabSampleChangeRequestsService(prisma as never, auth as never, adminAccess as never, cellChanges as never)
+    service = new LabSampleChangeRequestsService(prisma as never, auth as never, adminAccess as never, cellChanges as never, prepaid as never)
+  })
+
+  it('deducts prepaid funds from the sample owner in the approval transaction', async () => {
+    transaction.labSampleChangeRequest.findUnique.mockResolvedValue(makeAdminRequest({
+      requestedChanges: { paymentStatus: '预存款', prepaidMember: { memberId: 'member-1', phone: '13800000000' } }
+    }))
+    const mutation = { memberId: 'member-1', consumptionId: 'consumption-1', operation: 'create' }
+    prepaid.syncSampleConsumption.mockResolvedValueOnce(mutation)
+
+    await service.approveForAdmin(rootAdmin, 'request-1', {})
+
+    const payment = { price: 80, paymentStatus: '预存款', prepaidMemberId: 'member-1', prepaidMemberPhone: '13800000000' }
+    expect(prepaid.syncSampleConsumption).toHaveBeenCalledWith(transaction, expect.objectContaining({
+      consumingFrontendUserId: 'front-1', actorUserId: 'admin-1', sheetDate: historicalDate,
+      nextInputs: expect.objectContaining(payment), idempotencyKey: 'historical-sample-change:request-1'
+    }))
+    expect(transaction.sampleBlock.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ inputs: expect.objectContaining(payment) })
+    }))
+    expect(prepaid.publishConsumptionMutation).toHaveBeenCalledWith(mutation, 'admin-1')
+  })
+
+  it('leaves approval pending when the ledger rejects the deduction', async () => {
+    transaction.labSampleChangeRequest.findUnique.mockResolvedValue(makeAdminRequest({
+      requestedChanges: { paymentStatus: '预存款', prepaidMember: { memberId: 'member-1', phone: '13800000000' } }
+    }))
+    prepaid.syncSampleConsumption.mockRejectedValueOnce(new ConflictException('会员预付余额不足'))
+
+    await expect(service.approveForAdmin(rootAdmin, 'request-1', {})).rejects.toThrow('会员预付余额不足')
+    expect(transaction.sampleBlock.update).not.toHaveBeenCalled()
+    expect(transaction.labSampleChangeRequest.update).not.toHaveBeenCalled()
+    expect(prepaid.publishConsumptionMutation).not.toHaveBeenCalled()
   })
 
   it('approves one request atomically, recalculates from the sample snapshot, links logs, and reminds the owner', async () => {

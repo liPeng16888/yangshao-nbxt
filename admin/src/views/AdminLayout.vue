@@ -107,6 +107,8 @@ import { Aim, Box, Calendar, Coin, DataAnalysis, Document, DocumentChecked, Expa
 import { adminMe, currentAdminUser, logoutAdmin, updateAdminProfile, useAdminMocks } from '../api'
 const AiAssistant=defineAsyncComponent(()=>import('../../../shared/ai/AiAssistant.vue'))
 import BrandLogo from '../../../shared/BrandLogo.vue'
+import { aiClient } from '../../../shared/ai/client'
+const automationEnabled=ref(false)
 const aiApiBase = import.meta.env.VITE_ADMIN_API_BASE_URL || '/api'
 import type { AdminUser } from '../types'
 import { financeNavigationGroups } from '../config/financeNavigation'
@@ -190,6 +192,7 @@ const navItems = computed<NavItem[]>(() => {
     { path: '/abnormal', label: '异常记录', icon: Memo },
     ...(user.value?.role === 'ROOT_ADMIN' ? [{ path: '/accounts', label: '账号管理', icon: User }] : []),
     ...(user.value?.role === 'ROOT_ADMIN' ? [{ path: '/ai-settings', label: 'AI API 配置', icon: ChatDotRound }] : []),
+    ...(user.value?.role === 'ROOT_ADMIN'||automationEnabled.value ? [{ path: '/ai-automations', label: 'AI 自动化', icon: Timer }] : []),
     { path: '/blacklist', label: '客户黑名单', icon: DocumentChecked }
   ]
   return items
@@ -210,6 +213,7 @@ onMounted(async () => {
   }, 1000)
   try {
     user.value = await adminMe()
+    if(!useAdminMocks) automationEnabled.value=await aiClient('admin',aiApiBase)<{enabled:boolean}>('/admin/ai/automations/access').then(r=>r.enabled).catch(()=>false)
   } catch {
     logoutAdmin()
   }
