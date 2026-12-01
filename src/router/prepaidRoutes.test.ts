@@ -24,14 +24,16 @@ describe('shared prepaid routes', () => {
     })).toBe('/prepaid/customers')
   })
 
-  it('routes all prepaid leaves to their real pages', () => {
-    expect(router.getRoutes().find((route) => route.path === '/prepaid/recharges')?.components?.default?.name)
-      .toBe('PrepaidRechargePage')
-    expect(router.getRoutes().find((route) => route.path === '/prepaid/customers')?.components?.default?.name)
-      .toBe('PrepaidCustomersPage')
-    expect(router.getRoutes().find((route) => route.path === '/prepaid/consumptions')?.components?.default?.name)
-      .toBe('PrepaidConsumptionsPage')
-    expect(router.getRoutes().find((route) => route.path === '/prepaid/settlements')?.components?.default)
-      .toBe(PrepaidSettlementsPage)
+  it('lazy-loads the real page for each prepaid leaf', async () => {
+    const load = (path: string) => {
+      const component = router.resolve(path).matched.at(-1)?.components?.default
+      expect(component).toBeTypeOf('function')
+      return (component as () => Promise<{ default: { __name?: string } }>)()
+    }
+
+    expect((await load('/prepaid/recharges')).default.__name).toBe('PrepaidRechargePage')
+    expect((await load('/prepaid/customers')).default.__name).toBe('PrepaidCustomersPage')
+    expect((await load('/prepaid/consumptions')).default.__name).toBe('PrepaidConsumptionsPage')
+    expect((await load('/prepaid/settlements')).default).toBe(PrepaidSettlementsPage)
   })
 })

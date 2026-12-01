@@ -1,36 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import AppLayout from '@/components/layout/AppLayout.vue'
 import LoginRegister from '@/views/auth/LoginRegister.vue'
-import FeishuVerifyPage from '../../shared/ai/FeishuVerifyPage.vue'
 import { rememberFeishuReturn, feishuLoginReturn } from '../../shared/ai/feishuReturn'
 import { useMocks } from '@/utils/request'
-import LabDataPage from '@/views/dashboard/LabDataPage.vue'
-import LabReportPage from '@/views/dashboard/LabReportPage.vue'
-import ExpressSamplesPage from '@/views/dashboard/ExpressSamplesPage.vue'
-import CoefficientCalculationPage from '@/views/dashboard/CoefficientCalculationPage.vue'
-import StandardSampleCalculationPage from '@/views/dashboard/StandardSampleCalculationPage.vue'
-import FinancePage from '@/views/dashboard/FinancePage.vue'
-import FinanceIncomePage from '@/views/dashboard/FinanceIncomePage.vue'
-import FinanceCustomerSampleStatsPage from '@/views/dashboard/FinanceCustomerSampleStatsPage.vue'
-import FinanceMonthlySettlementPage from '@/views/dashboard/FinanceMonthlySettlementPage.vue'
-import FinanceUnsettledPage from '@/views/dashboard/FinanceUnsettledPage.vue'
-import PrepaidRechargePage from '@/views/dashboard/PrepaidRechargePage.vue'
-import PrepaidCustomersPage from '@/views/dashboard/PrepaidCustomersPage.vue'
-import PrepaidConsumptionsPage from '@/views/dashboard/PrepaidConsumptionsPage.vue'
-import PrepaidSettlementsPage from '@/views/dashboard/PrepaidSettlementsPage.vue'
-import ReportPage from '@/views/dashboard/ReportPage.vue'
-import BlacklistPage from '@/views/dashboard/BlacklistPage.vue'
-import CustomerOverviewPage from '@/views/dashboard/CustomerOverviewPage.vue'
-import MedicineInventoryStockPage from '@/views/dashboard/MedicineInventoryStockPage.vue'
-import MedicineInventoryInboundPage from '@/views/dashboard/MedicineInventoryInboundPage.vue'
-import MedicineInventoryOutboundPage from '@/views/dashboard/MedicineInventoryOutboundPage.vue'
-import EmployeeDirectoryPage from '@/views/dashboard/employee-attendance/EmployeeDirectoryPage.vue'
-import EmployeeSchedulesPage from '@/views/dashboard/employee-attendance/EmployeeSchedulesPage.vue'
-import EmployeeAttendanceRecordsPage from '@/views/dashboard/employee-attendance/EmployeeAttendanceRecordsPage.vue'
-import EmployeeLeavePage from '@/views/dashboard/employee-attendance/EmployeeLeavePage.vue'
-import EmployeeCompensationPage from '@/views/dashboard/employee-attendance/EmployeeCompensationPage.vue'
-import EmployeePayrollPage from '@/views/dashboard/employee-attendance/EmployeePayrollPage.vue'
-import NoMenuPermissionPage from '@/views/dashboard/NoMenuPermissionPage.vue'
 import { canAccessPath, firstAllowedPath } from '@/config/frontendNavigation'
 import { useAccessGuardStore } from '@/stores/accessGuard'
 import { useAuthStore } from '@/stores/auth'
@@ -47,119 +18,119 @@ const router = createRouter({
     { path: '/login', name: 'login', component: LoginRegister },
     ...['bind', 'access'].map(kind => ({
       path: `/ai/feishu/${kind}`,
-      component: FeishuVerifyPage,
+      component: () => import('../../shared/ai/FeishuVerifyPage.vue'),
       props: { audience: 'frontend', mocks: useMocks, apiBase: import.meta.env.VITE_API_BASE_URL || '/api' },
       meta: { requiresAuth: true, customerNavigation: false }
     })),
     {
       path: '/',
-      component: AppLayout,
+      component: () => import('@/components/layout/AppLayout.vue'),
       meta: { requiresAuth: true },
       children: [
-        { path: 'data', name: 'data', component: LabDataPage, meta: { title: '数据计算', requiresAuth: true, frontendPermission: 'DATA_MAIN' } },
+        { path: 'data', name: 'data', component: () => import('@/views/dashboard/LabDataPage.vue'), meta: { title: '数据计算', requiresAuth: true, frontendPermission: 'DATA_MAIN' } },
         {
           path: 'data/standard-sample',
           name: 'standardSampleCalculation',
-          component: StandardSampleCalculationPage,
+          component: () => import('@/views/dashboard/StandardSampleCalculationPage.vue'),
           meta: { title: '标样计算', requiresAuth: true, frontendPermission: 'DATA_STANDARD_SAMPLE' }
         },
         {
           path: 'data/coefficient',
           name: 'coefficientCalculation',
-          component: CoefficientCalculationPage,
+          component: () => import('@/views/dashboard/CoefficientCalculationPage.vue'),
           meta: { title: '系数计算', requiresAuth: true, frontendPermission: 'DATA_COEFFICIENT' }
         },
         { path: 'lab-report', redirect: () => firstAllowedPath(useAuthStore().user, '/lab-report') },
         {
           path: 'lab-report/image-template',
           name: 'labReportImageTemplate',
-          component: LabReportPage,
+          component: () => import('@/views/dashboard/LabReportPage.vue'),
           meta: { title: '化验报告', requiresAuth: true, frontendPermission: 'LAB_REPORT_IMAGE_TEMPLATE' }
         },
         {
           path: 'lab-report/sms-template',
           name: 'labReportSmsTemplate',
-          component: LabReportPage,
+          component: () => import('@/views/dashboard/LabReportPage.vue'),
           meta: { title: '化验报告', requiresAuth: true, frontendPermission: 'LAB_REPORT_SMS_TEMPLATE' }
         },
-        { path: 'express-samples', name: 'expressSamples', component: ExpressSamplesPage, meta: { title: '快递样品登记', requiresAuth: true, frontendPermission: 'EXPRESS_SAMPLES' } },
+        { path: 'express-samples', name: 'expressSamples', component: () => import('@/views/dashboard/ExpressSamplesPage.vue'), meta: { title: '快递样品登记', requiresAuth: true, frontendPermission: 'EXPRESS_SAMPLES' } },
         { path: 'employee-attendance', redirect: '/employee-attendance/schedules' },
         { path: 'employee-attendance/overview', redirect: '/employee-attendance/schedules' },
-        { path: 'employee-attendance/employees', name: 'employeeAttendanceEmployees', component: EmployeeDirectoryPage, meta: { title: '员工档案', requiresAuth: true, frontendPermission: 'ATTENDANCE_EMPLOYEES' } },
-        { path: 'employee-attendance/schedules', name: 'employeeAttendanceSchedules', component: EmployeeSchedulesPage, meta: { title: '排班考勤概览', requiresAuth: true, frontendPermission: 'ATTENDANCE_SCHEDULES' } },
-        { path: 'employee-attendance/records', name: 'employeeAttendanceRecords', component: EmployeeAttendanceRecordsPage, meta: { title: '考勤记录', requiresAuth: true, frontendPermission: 'ATTENDANCE_RECORDS' } },
-        { path: 'employee-attendance/leave', name: 'employeeAttendanceLeave', component: EmployeeLeavePage, meta: { title: '请假管理', requiresAuth: true, frontendPermission: 'ATTENDANCE_LEAVE' } },
-        { path: 'employee-attendance/compensation', name: 'employeeAttendanceCompensation', component: EmployeeCompensationPage, meta: { title: '提成与奖金', requiresAuth: true, frontendPermission: 'ATTENDANCE_COMPENSATION' } },
-        { path: 'employee-attendance/payroll', name: 'employeeAttendancePayroll', component: EmployeePayrollPage, meta: { title: '工资统计', requiresAuth: true, frontendPermission: 'ATTENDANCE_PAYROLL' } },
+        { path: 'employee-attendance/employees', name: 'employeeAttendanceEmployees', component: () => import('@/views/dashboard/employee-attendance/EmployeeDirectoryPage.vue'), meta: { title: '员工档案', requiresAuth: true, frontendPermission: 'ATTENDANCE_EMPLOYEES' } },
+        { path: 'employee-attendance/schedules', name: 'employeeAttendanceSchedules', component: () => import('@/views/dashboard/employee-attendance/EmployeeSchedulesPage.vue'), meta: { title: '排班考勤概览', requiresAuth: true, frontendPermission: 'ATTENDANCE_SCHEDULES' } },
+        { path: 'employee-attendance/records', name: 'employeeAttendanceRecords', component: () => import('@/views/dashboard/employee-attendance/EmployeeAttendanceRecordsPage.vue'), meta: { title: '考勤记录', requiresAuth: true, frontendPermission: 'ATTENDANCE_RECORDS' } },
+        { path: 'employee-attendance/leave', name: 'employeeAttendanceLeave', component: () => import('@/views/dashboard/employee-attendance/EmployeeLeavePage.vue'), meta: { title: '请假管理', requiresAuth: true, frontendPermission: 'ATTENDANCE_LEAVE' } },
+        { path: 'employee-attendance/compensation', name: 'employeeAttendanceCompensation', component: () => import('@/views/dashboard/employee-attendance/EmployeeCompensationPage.vue'), meta: { title: '提成与奖金', requiresAuth: true, frontendPermission: 'ATTENDANCE_COMPENSATION' } },
+        { path: 'employee-attendance/payroll', name: 'employeeAttendancePayroll', component: () => import('@/views/dashboard/employee-attendance/EmployeePayrollPage.vue'), meta: { title: '工资统计', requiresAuth: true, frontendPermission: 'ATTENDANCE_PAYROLL' } },
         { path: 'finance', redirect: () => firstAllowedPath(useAuthStore().user, '/finance') },
-        { path: 'finance/expenses', name: 'financeExpenses', component: FinancePage, meta: { title: '支出账单', requiresAuth: true, frontendPermission: 'FINANCE_EXPENSES' } },
-        { path: 'finance/income', name: 'financeIncome', component: FinanceIncomePage, meta: { title: '收入账单', requiresAuth: true, frontendPermission: 'FINANCE_INCOME' } },
+        { path: 'finance/expenses', name: 'financeExpenses', component: () => import('@/views/dashboard/FinancePage.vue'), meta: { title: '支出账单', requiresAuth: true, frontendPermission: 'FINANCE_EXPENSES' } },
+        { path: 'finance/income', name: 'financeIncome', component: () => import('@/views/dashboard/FinanceIncomePage.vue'), meta: { title: '收入账单', requiresAuth: true, frontendPermission: 'FINANCE_INCOME' } },
         {
           path: 'finance/customer-sample-stats',
           name: 'financeCustomerSampleStats',
-          component: FinanceCustomerSampleStatsPage,
+          component: () => import('@/views/dashboard/FinanceCustomerSampleStatsPage.vue'),
           meta: { title: '客户样品统计', requiresAuth: true, frontendPermission: 'FINANCE_CUSTOMER_SAMPLE_STATS' }
         },
-        { path: 'finance/unsettled', name: 'financeUnsettled', component: FinanceUnsettledPage, meta: { title: '未结款', requiresAuth: true, frontendPermission: 'FINANCE_UNSETTLED' } },
+        { path: 'finance/unsettled', name: 'financeUnsettled', component: () => import('@/views/dashboard/FinanceUnsettledPage.vue'), meta: { title: '未结款', requiresAuth: true, frontendPermission: 'FINANCE_UNSETTLED' } },
         {
           path: 'finance/monthly-settlement',
           name: 'financeMonthlySettlement',
-          component: FinanceMonthlySettlementPage,
+          component: () => import('@/views/dashboard/FinanceMonthlySettlementPage.vue'),
           meta: { title: '月结款', requiresAuth: true, frontendPermission: 'FINANCE_MONTHLY_SETTLEMENT' }
         },
         { path: 'prepaid', redirect: () => prepaidRootRedirect(useAuthStore().user) },
         {
           path: 'prepaid/recharges',
           name: 'prepaidRecharges',
-          component: PrepaidRechargePage,
+          component: () => import('@/views/dashboard/PrepaidRechargePage.vue'),
           meta: { title: '预存款充值', requiresAuth: true, frontendPermission: 'PREPAID_RECHARGE' }
         },
         {
           path: 'prepaid/customers',
           name: 'prepaidCustomers',
-          component: PrepaidCustomersPage,
+          component: () => import('@/views/dashboard/PrepaidCustomersPage.vue'),
           meta: { title: '预存款客户', requiresAuth: true, frontendPermission: 'PREPAID_CUSTOMERS' }
         },
         {
           path: 'prepaid/consumptions',
           name: 'prepaidConsumptions',
-          component: PrepaidConsumptionsPage,
+          component: () => import('@/views/dashboard/PrepaidConsumptionsPage.vue'),
           meta: { title: '消费明细', requiresAuth: true, frontendPermission: 'PREPAID_CONSUMPTIONS' }
         },
         {
           path: 'prepaid/settlements',
           name: 'prepaidSettlements',
-          component: PrepaidSettlementsPage,
+          component: () => import('@/views/dashboard/PrepaidSettlementsPage.vue'),
           meta: { title: '转账结算', requiresAuth: true, frontendPermission: 'PREPAID_SETTLEMENTS' }
         },
-        { path: 'reports', name: 'reports', component: ReportPage, meta: { title: '报表', requiresAuth: true, frontendPermission: 'REPORTS' } },
+        { path: 'reports', name: 'reports', component: () => import('@/views/dashboard/ReportPage.vue'), meta: { title: '报表', requiresAuth: true, frontendPermission: 'REPORTS' } },
         { path: 'medicine-inventory', redirect: () => firstAllowedPath(useAuthStore().user, '/medicine-inventory') },
         {
           path: 'medicine-inventory/stock',
           name: 'medicineInventoryStock',
-          component: MedicineInventoryStockPage,
+          component: () => import('@/views/dashboard/MedicineInventoryStockPage.vue'),
           meta: { title: '药品库存', requiresAuth: true, frontendPermission: 'MEDICINE_STOCK' }
         },
         {
           path: 'medicine-inventory/inbound',
           name: 'medicineInventoryInbound',
-          component: MedicineInventoryInboundPage,
+          component: () => import('@/views/dashboard/MedicineInventoryInboundPage.vue'),
           meta: { title: '药品入库', requiresAuth: true, frontendPermission: 'MEDICINE_INBOUND' }
         },
         {
           path: 'medicine-inventory/outbound',
           name: 'medicineInventoryOutbound',
-          component: MedicineInventoryOutboundPage,
+          component: () => import('@/views/dashboard/MedicineInventoryOutboundPage.vue'),
           meta: { title: '药品出库', requiresAuth: true, frontendPermission: 'MEDICINE_OUTBOUND' }
         },
         {
           path: 'customers-overview',
           name: 'customerOverview',
-          component: CustomerOverviewPage,
+          component: () => import('@/views/dashboard/CustomerOverviewPage.vue'),
           meta: { title: '客户总览', requiresAuth: true, frontendPermission: 'CUSTOMER_OVERVIEW' }
         },
-        { path: 'blacklist', name: 'blacklist', component: BlacklistPage, meta: { title: '黑名单', requiresAuth: true, frontendPermission: 'BLACKLIST' } },
-        { path: 'no-menu-permission', name: 'noMenuPermission', component: NoMenuPermissionPage, meta: { title: '暂无菜单权限', requiresAuth: true } }
+        { path: 'blacklist', name: 'blacklist', component: () => import('@/views/dashboard/BlacklistPage.vue'), meta: { title: '黑名单', requiresAuth: true, frontendPermission: 'BLACKLIST' } },
+        { path: 'no-menu-permission', name: 'noMenuPermission', component: () => import('@/views/dashboard/NoMenuPermissionPage.vue'), meta: { title: '暂无菜单权限', requiresAuth: true } }
       ]
     },
     { path: '/:pathMatch(.*)*', redirect: () => firstAllowedPath(useAuthStore().user) }

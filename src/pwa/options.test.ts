@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { pwaOptions } from './options'
+import { appShellFiles, pwaOptions } from './options'
 
 describe('customer PWA configuration', () => {
   it('installs as a standalone Chinese iPhone application with explicit icons', () => {
@@ -32,17 +32,52 @@ describe('customer PWA configuration', () => {
     expect(matchesAny(networkOnlyRules, 'https://lab.example.com/api/lab-sheets/current/events')).toBe(true)
     expect(matchesAny(networkOnlyRules, 'https://lab.example.com/uploads/report.png')).toBe(true)
     expect(matchesAny(networkOnlyRules, 'https://lab.example.com/assets/index.js')).toBe(false)
+    const staticRules = rules.filter((rule) => rule.handler === 'CacheFirst')
+    expect(matchesAny(staticRules, 'https://lab.example.com/assets/Reports-aB1cD2eF.js')).toBe(true)
+    expect(matchesAny(staticRules, 'https://lab.example.com/assets/Reports-aB1cD2eF.css')).toBe(true)
+    expect(matchesAny(staticRules, 'https://lab.example.com/assets/unversioned.js')).toBe(false)
+    expect(matchesAny(staticRules, 'https://lab.example.com/api/Reports-aB1cD2eF.js')).toBe(false)
+    expect(matchesAny(staticRules, 'https://lab.example.com/uploads/Reports-aB1cD2eF.js')).toBe(false)
+    expect(matchesAny(staticRules, 'https://other.example.com/assets/Reports-aB1cD2eF.js')).toBe(false)
     expect(pwaOptions.workbox.navigateFallbackDenylist).toEqual(expect.arrayContaining([
       expect.any(RegExp),
       expect.any(RegExp)
     ]))
+  })
+
+  it('includes the entry, its static dependencies and public shell files without preloading routes', () => {
+    const files = appShellFiles({
+      'index.html': {
+        file: 'assets/index-A.js',
+        css: ['assets/index-A.css'],
+        assets: ['assets/logo-A.png'],
+        imports: ['_vendor-A.js'],
+        dynamicImports: ['src/views/Reports.vue']
+      },
+      '_vendor-A.js': { file: 'assets/vendor-A.js', imports: ['_runtime-A.js'] },
+      '_runtime-A.js': { file: 'assets/runtime-A.js', css: ['assets/runtime-A.css'] },
+      'src/views/Reports.vue': { file: 'assets/reports-A.js' }
+    })
+
+    expect([...files].sort()).toEqual([
+      'apple-touch-icon.png',
+      'assets/index-A.css',
+      'assets/index-A.js',
+      'assets/logo-A.png',
+      'assets/runtime-A.css',
+      'assets/runtime-A.js',
+      'assets/vendor-A.js',
+      'index.html'
+    ])
   })
 })
 
 function matchesAny(rules: Array<Record<string, any>>, href: string) {
   const url = new URL(href)
   return rules.some((rule) => {
-    if (typeof rule.urlPattern === 'function') return rule.urlPattern({ url, request: {} as Request })
+    if (typeof rule.urlPattern === 'function') {
+      return rule.urlPattern({ url, sameOrigin: url.origin === 'https://lab.example.com' })
+    }
     if (rule.urlPattern instanceof RegExp) return rule.urlPattern.test(href)
     return false
   })

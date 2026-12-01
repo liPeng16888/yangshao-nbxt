@@ -1,12 +1,45 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+import { defineConfig, type Manifest } from 'vite'
+import Components from 'unplugin-vue-components/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 import { labTotalMonitorDevPlugin } from './shared/labTotalMonitorDevPlugin'
 import { VitePWA } from 'vite-plugin-pwa'
-import { pwaOptions } from './src/pwa/options'
+import { appShellFiles, pwaOptions } from './src/pwa/options'
+
+let manifestPath: string | undefined
 
 export default defineConfig({
-  plugins: [vue(), VitePWA(pwaOptions), labTotalMonitorDevPlugin('frontend')],
+  build: { manifest: true },
+  plugins: [
+    vue(),
+    Components({ dirs: [], dts: false, resolvers: [ElementPlusResolver()] }),
+    {
+      name: 'app-shell-manifest',
+      configResolved(config) {
+        manifestPath = config.command === 'build'
+          ? resolve(config.root, config.build.outDir, '.vite/manifest.json')
+          : undefined
+      }
+    },
+    VitePWA({
+      ...pwaOptions,
+      workbox: {
+        ...pwaOptions.workbox,
+        manifestTransforms: [
+          (entries) => {
+            if (!manifestPath) return { manifest: entries }
+            const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest
+            const files = appShellFiles(manifest)
+            return { manifest: entries.filter((entry) => files.has(entry.url)) }
+          }
+        ]
+      }
+    }),
+    labTotalMonitorDevPlugin('frontend')
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))

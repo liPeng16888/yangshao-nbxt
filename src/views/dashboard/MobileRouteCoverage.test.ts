@@ -158,7 +158,7 @@ describe('mobile customer route coverage', () => {
     expect(realPaths).toEqual(contractedPaths)
   })
 
-  it('binds every real route to its owning component and exclusive root assertions', () => {
+  it('lazy-loads each route’s owning component and verifies its exclusive roots', async () => {
     const realRecords = customerRouteRecords()
     const realNames = new Set(realRecords.map((route) => String(route.name)))
     const contractedNames = new Set(routeContracts.map((contract) => contract.name))
@@ -168,7 +168,10 @@ describe('mobile customer route coverage', () => {
       const contract = routeContractsByName.get(String(route.name))
       expect(contract, `${route.path} owning contract`).toBeDefined()
       expect(route.path, `${route.path} canonical path`).toBe(contract!.path)
-      expect(route.components?.default, `${route.path} real route component`).toBe(contract!.component)
+      const load = route.components?.default
+      expect(load, `${route.path} lazy component loader`).toBeTypeOf('function')
+      const { default: component } = await (load as () => Promise<{ default: Component }>)()
+      expect(component, `${route.path} real route component`).toBe(contract!.component)
       expect(contract!.owningTest, `${route.path} owning test`).toMatch(/\.test\.ts$/)
       expect(contract!.mobileRoot, `${route.path} mobile root marker`).not.toBe(contract!.desktopRoot)
       expect(contract!.mobileRoot.trim(), `${route.path} mobile root marker`).not.toBe('')
@@ -204,7 +207,7 @@ describe('mobile customer route coverage', () => {
       expect(wrapper.findAllComponents({ name: 'AppSidebar' }), `${route.path} desktop sidebar`).toHaveLength(0)
       expect(wrapper.findAllComponents({ name: 'AppTopbar' }), `${route.path} desktop topbar`).toHaveLength(0)
       expect(wrapper.findAllComponents({ name: 'RouterView' }), `${route.path} routed page outlet`).toHaveLength(1)
-      expect(router.currentRoute.value.matched.at(-1)?.components?.default, `${route.path} routed component`).toBe(route.components?.default)
+      expect(router.currentRoute.value.matched.at(-1)?.components?.default, `${route.path} routed component`).toBe(routeContractsByName.get(String(route.name))?.component)
     }
   })
 
@@ -224,7 +227,7 @@ describe('mobile customer route coverage', () => {
       expect(wrapper.findAllComponents({ name: 'AppSidebar' }), `${route.path} desktop sidebar`).toHaveLength(1)
       expect(wrapper.findAllComponents({ name: 'AppTopbar' }), `${route.path} desktop topbar`).toHaveLength(1)
       expect(wrapper.findAllComponents({ name: 'RouterView' }), `${route.path} routed page outlet`).toHaveLength(1)
-      expect(router.currentRoute.value.matched.at(-1)?.components?.default, `${route.path} routed component`).toBe(route.components?.default)
+      expect(router.currentRoute.value.matched.at(-1)?.components?.default, `${route.path} routed component`).toBe(routeContractsByName.get(String(route.name))?.component)
     }
   })
 
