@@ -39,6 +39,7 @@ import { useAuthStore } from '@/stores/auth'
 import { frontendPreferenceOwnerId, useFrontendPreferencesStore } from '@/stores/frontendPreferences'
 import { useSharedPrepaidStore } from '@/stores/sharedPrepaid'
 import { useTenantRealtimeStore } from '@/stores/tenantRealtime'
+import { startFeatureDownloads } from '@/pwa/featureDownloads'
 import type { FrontendPreferenceSection } from '@/types/frontendPreference'
 import {
   collectLegacyPreferenceCandidates,
@@ -69,6 +70,7 @@ const tenantRealtime = useTenantRealtimeStore()
 const sharedPrepaid = useSharedPrepaidStore()
 const frontendPreferences = useFrontendPreferencesStore()
 let unregisterPreferences: (() => void) | undefined
+let cancelFeatureDownloads: (() => void) | undefined
 const migratingOwners = new Set<string>()
 const { isMobileLayout } = useMobileLayout()
 const { showSecondaryNav } = useCustomerNavigation()
@@ -85,9 +87,14 @@ onMounted(() => {
   })
   tenantRealtime.connect()
   void sharedPrepaid.connectRealtime()
+  if (import.meta.env.PROD) {
+    const list = document.querySelector<HTMLMetaElement>('meta[name="ys-feature-assets"]')?.content
+    if (list) cancelFeatureDownloads = startFeatureDownloads(list)
+  }
 })
 
 onBeforeUnmount(() => {
+  cancelFeatureDownloads?.()
   unregisterPreferences?.()
   tenantRealtime.disconnect()
   sharedPrepaid.disconnectRealtime()
