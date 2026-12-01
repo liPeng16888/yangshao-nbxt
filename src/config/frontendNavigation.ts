@@ -4,6 +4,7 @@ export const frontendMenuPermissions = [
   'DATA_COEFFICIENT',
   'LAB_REPORT_IMAGE_TEMPLATE',
   'LAB_REPORT_SMS_TEMPLATE',
+  'EXPRESS_SAMPLES',
   'ATTENDANCE_OVERVIEW',
   'ATTENDANCE_EMPLOYEES',
   'ATTENDANCE_SCHEDULES',
@@ -29,7 +30,7 @@ export const frontendMenuPermissions = [
 ] as const
 
 export type FrontendMenuPermission = typeof frontendMenuPermissions[number]
-export type FrontendNavigationIcon = 'data' | 'report' | 'attendance' | 'prepaid' | 'finance' | 'reports' | 'medicine' | 'customers' | 'blacklist'
+export type FrontendNavigationIcon = 'data' | 'report' | 'express' | 'attendance' | 'prepaid' | 'finance' | 'reports' | 'medicine' | 'customers' | 'blacklist'
 
 export interface FrontendNavigationLeaf {
   path: string
@@ -68,6 +69,7 @@ export const frontendNavigation: FrontendNavigationItem[] = [
       { path: '/lab-report/sms-template', label: '化验短信生成模板', permission: 'LAB_REPORT_SMS_TEMPLATE' }
     ]
   },
+  { key: 'EXPRESS_SAMPLES', path: '/express-samples', label: '快递样品', icon: 'express', permission: 'EXPRESS_SAMPLES' },
   {
     key: 'ATTENDANCE', path: '/employee-attendance', label: '员工考勤', icon: 'attendance',
     children: [

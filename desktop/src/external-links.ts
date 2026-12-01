@@ -14,10 +14,20 @@ export async function confirmAndOpenExternalLink(
   }
 
   const url = new URL(rawUrl)
-  if (!(await confirm(url.origin))) {
+  if (!isExpressQuery(url) && !(await confirm(url.origin))) {
     return 'cancelled'
   }
 
   await openExternal(url.href)
   return 'opened'
+}
+
+function isExpressQuery(url: URL): boolean {
+  if (url.origin !== 'https://www.kuaidi100.com' || url.hash) return false
+  if (url.pathname === '/' && !url.search) return true
+  const keys = [...url.searchParams.keys()]
+  return url.pathname === '/chaxun' &&
+    keys.length === 2 && keys.includes('com') && keys.includes('nu') &&
+    /^[a-z0-9]{2,24}$/.test(url.searchParams.get('com') || '') &&
+    /^[A-Z0-9-]{5,50}$/i.test(url.searchParams.get('nu') || '')
 }

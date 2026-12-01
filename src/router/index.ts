@@ -6,6 +6,7 @@ import { rememberFeishuReturn, feishuLoginReturn } from '../../shared/ai/feishuR
 import { useMocks } from '@/utils/request'
 import LabDataPage from '@/views/dashboard/LabDataPage.vue'
 import LabReportPage from '@/views/dashboard/LabReportPage.vue'
+import ExpressSamplesPage from '@/views/dashboard/ExpressSamplesPage.vue'
 import CoefficientCalculationPage from '@/views/dashboard/CoefficientCalculationPage.vue'
 import StandardSampleCalculationPage from '@/views/dashboard/StandardSampleCalculationPage.vue'
 import FinancePage from '@/views/dashboard/FinancePage.vue'
@@ -81,6 +82,7 @@ const router = createRouter({
           component: LabReportPage,
           meta: { title: '化验报告', requiresAuth: true, frontendPermission: 'LAB_REPORT_SMS_TEMPLATE' }
         },
+        { path: 'express-samples', name: 'expressSamples', component: ExpressSamplesPage, meta: { title: '快递样品登记', requiresAuth: true, frontendPermission: 'EXPRESS_SAMPLES' } },
         { path: 'employee-attendance', redirect: '/employee-attendance/schedules' },
         { path: 'employee-attendance/overview', redirect: '/employee-attendance/schedules' },
         { path: 'employee-attendance/employees', name: 'employeeAttendanceEmployees', component: EmployeeDirectoryPage, meta: { title: '员工档案', requiresAuth: true, frontendPermission: 'ATTENDANCE_EMPLOYEES' } },

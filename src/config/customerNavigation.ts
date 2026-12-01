@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { Box, Calendar, DataAnalysis, DocumentChecked, Memo, Money, User, Warning } from '@element-plus/icons-vue'
+import { Box, Calendar, DataAnalysis, DocumentChecked, Memo, Money, User, Van, Warning } from '@element-plus/icons-vue'
 import {
   frontendNavigation,
   navigationForUser,
@@ -23,6 +23,7 @@ type NavigationUser = Parameters<typeof navigationForUser>[0]
 const iconComponents = {
   data: DataAnalysis,
   report: Memo,
+  express: Van,
   attendance: Calendar,
   prepaid: Money,
   finance: Money,

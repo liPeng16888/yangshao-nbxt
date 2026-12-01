@@ -2,19 +2,18 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ElementPlus, { ElMessage } from 'element-plus'
 import CustomerCellEditor from './CustomerCellEditor.vue'
-import { searchCustomers } from '@/api/customer'
+import { checkBlacklist } from '@/api/blacklist'
 import { searchLabCustomerHistory } from '@/api/labSheet'
-import type { Customer } from '@/types/customer'
+import type { Customer, CustomerSuggestions } from '@/types/customer'
 import { writeTextToClipboard } from '@/utils/clipboard'
 
 vi.mock('@/api/customer', () => ({
   createCustomer: vi.fn(),
-  deleteCustomer: vi.fn(),
-  searchCustomers: vi.fn().mockResolvedValue([])
+  deleteCustomer: vi.fn()
 }))
 
 vi.mock('@/api/labSheet', () => ({
-  searchLabCustomerHistory: vi.fn().mockResolvedValue([])
+  searchLabCustomerHistory: vi.fn()
 }))
 
 vi.mock('@/api/blacklist', () => ({
@@ -27,11 +26,13 @@ vi.mock('@/utils/clipboard', () => ({
 
 const wang: Customer = { id: 'customer-wang', name: '王总', phone: '13000000001' }
 const li: Customer = { id: 'customer-li', name: '李总', phone: '13000000002' }
+const emptySuggestions = { items: [], hasMore: false }
+const optionFor = (customer: Customer) => expect.objectContaining({ customer })
 
 afterEach(() => {
   vi.restoreAllMocks()
-  vi.mocked(searchCustomers).mockReset().mockResolvedValue([])
-  vi.mocked(searchLabCustomerHistory).mockReset().mockResolvedValue([])
+  vi.mocked(checkBlacklist).mockReset().mockResolvedValue({ hit: false, records: [] })
+  vi.mocked(searchLabCustomerHistory).mockReset().mockResolvedValue(emptySuggestions)
   vi.mocked(writeTextToClipboard).mockReset()
 })
 
@@ -40,8 +41,8 @@ describe('CustomerCellEditor', () => {
     ['payer', '开封矿业 8319', 'customerText', 'customerIds'],
     ['recipient', '检测群 8319', 'recipientCustomerText', 'recipientCustomerIds']
   ] as const)('selects a matching historical entry for the %s role', async (role, value, textField, idsField) => {
-    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce([value, wang.name])
-    vi.mocked(searchCustomers).mockResolvedValueOnce([wang])
+    const history: Customer = { id: '', name: value }
+    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce({ items: [wang, history], hasMore: false })
     const wrapper = mount(CustomerCellEditor, {
       props: { customerRole: role, selectionLimit: role === 'payer' ? 1 : 0 },
       global: { plugins: [ElementPlus] }
@@ -52,30 +53,68 @@ describe('CustomerCellEditor', () => {
 
     expect(searchLabCustomerHistory).toHaveBeenCalledWith(role, '8319')
     const options = wrapper.findAllComponents({ name: 'ElOption' })
-    expect(options.map((option) => option.props('value'))).toEqual([wang.name, value])
-    select.vm.$emit('update:modelValue', [value])
+    expect(options.map((option) => option.props('value'))).toEqual([optionFor(wang), optionFor(history)])
+    select.vm.$emit('update:modelValue', [options[1].props('value')])
     expect(wrapper.emitted('update')?.at(-1)?.[0]).toMatchObject({ [textField]: value, [idsField]: [] })
   })
 
   it('does not display older suggestions after a faster new search', async () => {
-    let resolveOld!: (values: string[]) => void
+    let resolveOld!: (values: CustomerSuggestions) => void
+    const recent: Customer = { id: '', name: '新客户 8921' }
     vi.mocked(searchLabCustomerHistory)
       .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
-      .mockResolvedValueOnce(['新客户 892'])
+      .mockResolvedValueOnce({ items: [recent], hasMore: false })
     const wrapper = mount(CustomerCellEditor, { global: { plugins: [ElementPlus] } })
     const remoteMethod = wrapper.getComponent({ name: 'ElSelect' }).props('remoteMethod')
-    const oldSearch = remoteMethod('8')
-    await remoteMethod('892')
-    resolveOld(['旧客户 8'])
+    const oldSearch = remoteMethod('8920')
+    await remoteMethod('8921')
+    resolveOld({ items: [{ id: '', name: '旧客户 8920' }], hasMore: false })
     await oldSearch
     await flushPromises()
 
     expect(wrapper.findAllComponents({ name: 'ElOption' }).map((option) => option.props('value')))
-      .toEqual(['新客户 892'])
+      .toEqual([optionFor(recent)])
+  })
+
+  it('invalidates in-flight results while the next input is still debouncing and skips short queries', async () => {
+    let resolveOld!: (values: CustomerSuggestions) => void
+    vi.mocked(searchLabCustomerHistory).mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
+    const wrapper = mount(CustomerCellEditor, { global: { plugins: [ElementPlus] } })
+    try {
+      const select = wrapper.getComponent({ name: 'ElSelect' })
+      expect(select.props('debounce')).toBe(300)
+      const remoteMethod = select.props('remoteMethod')
+      const pending = remoteMethod('8319')
+      await wrapper.get('input').setValue('123')
+      resolveOld({ items: [wang], hasMore: false })
+      await pending
+      await remoteMethod('123')
+      await flushPromises()
+      expect(searchLabCustomerHistory).toHaveBeenCalledTimes(1)
+      expect(wrapper.findAllComponents({ name: 'ElOption' }).filter((option) => !option.props('created'))).toHaveLength(0)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps same-name suggestions distinct and saves the chosen historical phone without a customer ID', async () => {
+    const history: Customer = { id: '', name: wang.name, phone: '130 0001 0001' }
+    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce({ items: [wang, history], hasMore: true })
+    const wrapper = mount(CustomerCellEditor, { global: { plugins: [ElementPlus] } })
+    const select = wrapper.getComponent({ name: 'ElSelect' })
+    await select.props('remoteMethod')('王总')
+    await flushPromises()
+    const options = wrapper.findAllComponents({ name: 'ElOption' })
+    expect(options.map((option) => option.props('label'))).toEqual(['王总 · 尾号 00001', '王总 · 尾号 10001'])
+    expect(select.vm.$slots.footer?.().some((node: { children?: unknown }) => String(node.children).includes('请输'))).toBe(true)
+    select.vm.$emit('update:modelValue', [options[1].props('value')])
+    expect(wrapper.emitted('update')?.at(-1)?.[0]).toMatchObject({
+      customerText: '王总', customerIds: [], customers: [history]
+    })
   })
 
   it('opens a suggestion on typing and applies it when clicked', async () => {
-    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce(['测试客户 8319'])
+    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce({ items: [{ id: '', name: '测试客户 8319' }], hasMore: false })
     const wrapper = mount(CustomerCellEditor, {
       attachTo: document.body,
       props: { selectionLimit: 1 },
@@ -99,6 +138,49 @@ describe('CustomerCellEditor', () => {
     }
   })
 
+  it.each([
+    ['payer', '831', 'customerText'],
+    ['recipient', '东', 'recipientCustomerText']
+  ] as const)('confirms manually typed %s text before the search runs', async (customerRole, text, field) => {
+    const wrapper = mount(CustomerCellEditor, {
+      attachTo: document.body,
+      props: { customerRole },
+      global: { plugins: [ElementPlus] }
+    })
+    try {
+      const input = wrapper.get('input')
+      input.element.focus()
+      await input.setValue(text)
+      await input.trigger('keydown', { key: 'Enter', code: 'Enter', isComposing: true })
+      expect(wrapper.emitted('update')).toBeUndefined()
+      await input.trigger('keydown', { key: 'Enter', code: 'Enter' })
+      expect(wrapper.emitted('update')?.at(-1)?.[0]).toMatchObject({ [field]: text })
+      expect(searchLabCustomerHistory).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('leaves the next field focused when leaving a filled customer field', async () => {
+    const nextField = document.createElement('input')
+    document.body.append(nextField)
+    const wrapper = mount(CustomerCellEditor, {
+      attachTo: document.body,
+      props: { modelValue: wang.name, selectedCustomers: [wang] },
+      global: { plugins: [ElementPlus] }
+    })
+    try {
+      wrapper.get('input').element.focus()
+      nextField.focus()
+      await flushPromises()
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+      expect(document.activeElement).toBe(nextField)
+    } finally {
+      wrapper.unmount()
+      nextField.remove()
+    }
+  })
+
   it('emits recipient fields for the data recipient role', async () => {
     const wrapper = mount(CustomerCellEditor, {
       props: {
@@ -109,8 +191,11 @@ describe('CustomerCellEditor', () => {
       global: { plugins: [ElementPlus] }
     })
 
+    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce({ items: [li], hasMore: false })
     const select = wrapper.findComponent({ name: 'ElSelect' })
-    select.vm.$emit('update:modelValue', ['李总'])
+    await select.props('remoteMethod')('李总')
+    await flushPromises()
+    select.vm.$emit('update:modelValue', [wrapper.getComponent({ name: 'ElOption' }).props('value')])
     await wrapper.vm.$nextTick()
 
     expect(wrapper.emitted('update')?.at(-1)).toEqual([{
@@ -136,7 +221,10 @@ describe('CustomerCellEditor', () => {
     expect(select.props('collapseTags')).toBe(true)
     expect(select.props('maxCollapseTags')).toBe(1)
 
-    select.vm.$emit('update:modelValue', ['王总', '李总'])
+    vi.mocked(searchLabCustomerHistory).mockResolvedValueOnce({ items: [li], hasMore: false })
+    await select.props('remoteMethod')('李总')
+    await flushPromises()
+    select.vm.$emit('update:modelValue', [...select.props('modelValue'), wrapper.getComponent({ name: 'ElOption' }).props('value')])
     await wrapper.vm.$nextTick()
 
     expect(wrapper.emitted('update')?.at(-1)).toEqual([{
@@ -161,7 +249,7 @@ describe('CustomerCellEditor', () => {
     select.vm.$emit('focus', new FocusEvent('focus'))
     await wrapper.vm.$nextTick()
 
-    expect(select.props('modelValue')).toEqual(['王总'])
+    expect(select.props('modelValue')).toEqual([optionFor(wang)])
     expect(wrapper.emitted('update')).toBeUndefined()
   })
 
@@ -259,6 +347,36 @@ describe('CustomerCellEditor', () => {
     resolveCopy()
     await flushPromises()
     expect(success).toHaveBeenCalledTimes(1)
+  })
+
+  it('copies only the chosen recipient, including manually entered recipients', async () => {
+    vi.mocked(writeTextToClipboard).mockResolvedValue(undefined)
+    const wrapper = mount(CustomerCellEditor, {
+      attachTo: document.body,
+      props: { customerRole: 'recipient', modelValue: '王总、手动收件人', selectedCustomers: [wang] },
+      global: { plugins: [ElementPlus] }
+    })
+    try {
+      const copyButton = wrapper.get('[aria-label="选择要复制的客户"]')
+      await copyButton.trigger('click')
+      expect(writeTextToClipboard).not.toHaveBeenCalled()
+      const copyOption = async (text: string) => {
+        const item = await vi.waitFor(() => {
+          const entry = [...document.querySelectorAll<HTMLElement>('.customer-copy-entry')].find((node) => node.textContent === text)
+          expect(entry).toBeDefined()
+          return entry!
+        })
+        item.click()
+        await flushPromises()
+      }
+      await copyOption('王总 13000000001')
+      await copyButton.trigger('click')
+      await copyOption('手动收件人')
+      expect(vi.mocked(writeTextToClipboard).mock.calls).toEqual([['王总 13000000001'], ['手动收件人']])
+      expect(wrapper.emitted('update')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('shows one error toast when copying customer information fails', async () => {

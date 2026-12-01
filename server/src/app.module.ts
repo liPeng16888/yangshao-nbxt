@@ -20,6 +20,7 @@ import { FrontendPreferencesModule } from './frontend-preferences/frontend-prefe
 import { CalculationDraftModule } from './calculation-drafts/calculation-draft.module'
 import { AiModule } from './ai/ai.module'
 import { LabTotalMonitorModule } from './lab-total-monitor/lab-total-monitor.module'
+import { ExpressSamplesModule } from './express-samples/express-samples.module'
 
 @Module({
   imports: [
@@ -43,7 +44,8 @@ import { LabTotalMonitorModule } from './lab-total-monitor/lab-total-monitor.mod
     FrontendPreferencesModule,
     CalculationDraftModule,
     AiModule,
-    LabTotalMonitorModule
+    LabTotalMonitorModule,
+    ExpressSamplesModule
   ]
 })
 export class AppModule {}

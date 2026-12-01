@@ -332,6 +332,7 @@ enum FrontendMenuPermission {
   DATA_COEFFICIENT
   LAB_REPORT_IMAGE_TEMPLATE
   LAB_REPORT_SMS_TEMPLATE
+  EXPRESS_SAMPLES
   ATTENDANCE_OVERVIEW
   ATTENDANCE_EMPLOYEES
   ATTENDANCE_SCHEDULES
@@ -538,6 +539,7 @@ model User {
   financeEntries                      FinanceEntry[]                  @relation("FrontendFinance")
   monthlyCustomerRemarks              MonthlyCustomerRemark[]         @relation("FrontendMonthlyCustomerRemarks")
   customers                           Customer[]                      @relation("FrontendCustomers")
+  expressSamples                      ExpressSample[]
   blacklistUploads                    BlacklistRecord[]               @relation("BlacklistUploader")
   reminders                           Reminder[]                      @relation("FrontendReminders")
   createdReminders                    Reminder[]                      @relation("ReminderCreator")
@@ -718,6 +720,27 @@ model Customer {
   @@index([frontendUserId])
 }
 
+model ExpressSample {
+  id             String   @id @default(uuid())
+  frontendUserId String
+  carrier        String
+  trackingNumber String
+  senderName     String
+  senderPhone    String
+  samples        String[]
+  note           String
+  receivedAt     DateTime?
+  receivedById   String?
+  receivedByName String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  frontendUser User @relation(fields: [frontendUserId], references: [id])
+
+  @@unique([frontendUserId, carrier, trackingNumber])
+  @@index([frontendUserId, createdAt, id])
+}
+
 model InviteCode {
   id          String    @id @default(uuid())
   code        String    @unique
@@ -785,9 +808,33 @@ model SampleBlock {
   sharedPrepaidConsumptions SharedPrepaidConsumption[] @relation("SharedPrepaidConsumptionBlock")
   retests                   SampleRetest[]
   changeRequests            LabSampleChangeRequest[]
+  customerSearch            LabSampleCustomerSearch[]
 
   @@unique([sheetId, index])
   @@index([sheetId])
+}
+
+model LabSampleCustomerSearch {
+  sampleBlockId  String
+  sheetId        String
+  role           String
+  position       Int
+  name           String
+  searchText     String
+  searchKey      String
+  phone          String?
+  phoneKey       String
+  wechat         String?
+  wechatNickname String?
+  note           String?
+  updatedAt      DateTime
+
+  sampleBlock SampleBlock @relation(fields: [sampleBlockId], references: [id], onDelete: Cascade)
+
+  @@id([sampleBlockId, role, position])
+  @@index([sheetId])
+  @@index([searchKey(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([phoneKey(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 model SampleRetest {

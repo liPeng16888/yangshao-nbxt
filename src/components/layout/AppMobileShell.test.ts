@@ -77,7 +77,7 @@ describe('AppMobileShell', () => {
     expect(wrapper.get('.mobile-menu-drawer-stub').text()).toContain('化验报告')
     expect(wrapper.get('.mobile-menu-drawer-stub').text()).toContain('财务')
     expect(wrapper.findAll('.mobile-drawer-nav a').map((item) => item.attributes('href'))).toEqual([
-      '/data', '/lab-report', '/employee-attendance', '/prepaid', '/finance',
+      '/data', '/lab-report', '/express-samples', '/employee-attendance', '/prepaid', '/finance',
       '/reports', '/medicine-inventory', '/customers-overview', '/blacklist'
     ])
   })

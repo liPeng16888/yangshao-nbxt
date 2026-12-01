@@ -7,7 +7,7 @@ describe('customer navigation', () => {
 
   it('keeps the approved top-level section order', () => {
     expect(customerNavigation.map((item) => item.key)).toEqual([
-      'data', 'lab-report', 'employee-attendance', 'prepaid', 'finance',
+      'data', 'lab-report', 'express-samples', 'employee-attendance', 'prepaid', 'finance',
       'reports', 'medicine-inventory', 'customers-overview', 'blacklist'
     ])
   })

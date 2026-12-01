@@ -10,6 +10,7 @@ import { featureForPath, type AccessGuardFeature } from '@/router/guards'
 import BlacklistPage from './BlacklistPage.vue'
 import CoefficientCalculationPage from './CoefficientCalculationPage.vue'
 import CustomerOverviewPage from './CustomerOverviewPage.vue'
+import ExpressSamplesPage from './ExpressSamplesPage.vue'
 import FinanceIncomePage from './FinanceIncomePage.vue'
 import FinanceCustomerSampleStatsPage from './FinanceCustomerSampleStatsPage.vue'
 import FinanceMonthlySettlementPage from './FinanceMonthlySettlementPage.vue'
@@ -83,6 +84,7 @@ const routeContracts: OwningRouteContract[] = [
   { path: '/data/coefficient', name: 'coefficientCalculation', component: CoefficientCalculationPage, feature: null, owningTest: 'CoefficientCalculationPage.test.ts', mobileRoot: '[data-testid="coefficient-mobile-view"]', desktopRoot: '[data-testid="coefficient-desktop-view"]' },
   { path: '/lab-report/image-template', name: 'labReportImageTemplate', component: LabReportPage, feature: null, owningTest: 'LabReportPage.mobile.test.ts', mobileRoot: '[data-testid="mobile-report-template"]', desktopRoot: '.report-section-tabs' },
   { path: '/lab-report/sms-template', name: 'labReportSmsTemplate', component: LabReportPage, feature: null, owningTest: 'LabReportPage.mobile.test.ts', mobileRoot: '[data-testid="mobile-sms-template"]', desktopRoot: '.report-section-tabs' },
+  { path: '/express-samples', name: 'expressSamples', component: ExpressSamplesPage, feature: null, owningTest: 'ExpressSamplesPage.test.ts', mobileRoot: '.express-mobile', desktopRoot: '.express-desktop' },
   { path: '/employee-attendance/schedules', name: 'employeeAttendanceSchedules', component: EmployeeSchedulesPage, feature: 'EMPLOYEE_ATTENDANCE', owningTest: 'EmployeeAttendancePages.test.ts', mobileRoot: '[data-testid="mobile-calendar-day"]', desktopRoot: '[data-testid="monthly-schedule-calendar"]' },
   { path: '/employee-attendance/employees', name: 'employeeAttendanceEmployees', component: EmployeeDirectoryPage, feature: 'EMPLOYEE_ATTENDANCE', owningTest: 'EmployeeAttendancePages.test.ts', mobileRoot: '[data-testid="mobile-employee-card"]', desktopRoot: '.el-table' },
   { path: '/employee-attendance/records', name: 'employeeAttendanceRecords', component: EmployeeAttendanceRecordsPage, feature: 'EMPLOYEE_ATTENDANCE', owningTest: 'EmployeeAttendancePages.test.ts', mobileRoot: '[data-testid="mobile-attendance-record-card"]', desktopRoot: '.el-table' },
@@ -151,8 +153,8 @@ describe('mobile customer route coverage', () => {
     const realPaths = new Set(customerRouteRecords().map((route) => route.path))
     const contractedPaths = new Set(routeContracts.map((contract) => contract.path))
 
-    expect(realPaths.size).toBe(26)
-    expect(contractedPaths.size).toBe(26)
+    expect(realPaths.size).toBe(27)
+    expect(contractedPaths.size).toBe(27)
     expect(realPaths).toEqual(contractedPaths)
   })
 

@@ -56,7 +56,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import type { Component } from 'vue'
-import { Aim, BottomLeft, Box, Calendar, ChatLineSquare, Coin, DataAnalysis, Document, DocumentChecked, Download, Expand, Fold, Grid, List, Memo, Money, Operation, Picture, Plus, Present, Switch, Tickets, Timer, TopRight, Upload, User, Wallet, Warning } from '@element-plus/icons-vue'
+import { Aim, BottomLeft, Box, Calendar, ChatLineSquare, Coin, DataAnalysis, Document, DocumentChecked, Download, Expand, Fold, Grid, List, Memo, Money, Operation, Picture, Plus, Present, Switch, Tickets, Timer, TopRight, Van, Upload, User, Wallet, Warning } from '@element-plus/icons-vue'
 import { navigationForUser, type FrontendMenuPermission, type FrontendNavigationLeaf } from '@/config/frontendNavigation'
 import { useAuthStore } from '@/stores/auth'
 import BrandLogo from '../../../shared/BrandLogo.vue'
@@ -64,6 +64,7 @@ import BrandLogo from '../../../shared/BrandLogo.vue'
 const iconComponents = {
   data: DataAnalysis,
   report: Memo,
+  express: Van,
   attendance: Calendar,
   prepaid: Coin,
   finance: Money,
@@ -79,6 +80,7 @@ const childIcons: Record<FrontendMenuPermission, Component> = {
   DATA_COEFFICIENT: Operation,
   LAB_REPORT_IMAGE_TEMPLATE: Picture,
   LAB_REPORT_SMS_TEMPLATE: ChatLineSquare,
+  EXPRESS_SAMPLES: Van,
   ATTENDANCE_OVERVIEW: DataAnalysis,
   ATTENDANCE_EMPLOYEES: User,
   ATTENDANCE_SCHEDULES: Calendar,

@@ -1,12 +1,13 @@
 <template>
-  <div class="customer-editor">
+  <div class="customer-editor" @input="resetSearch" @keydown.enter.capture="commitTypedText">
     <el-select
       ref="customerSelectRef"
-      :model-value="selectedNames"
+      :model-value="selectedValues"
+      value-key="key"
       multiple
       filterable
       remote
-      allow-create
+      :allow-create="!suggestions.length"
       default-first-option
       collapse-tags
       collapse-tags-tooltip
@@ -16,40 +17,42 @@
       :placeholder="placeholder || customerRoleLabel"
       popper-class="customer-select-popper"
       :remote-method="querySearch"
+      :debounce="300"
       size="small"
-      @update:model-value="handleSelectedNamesUpdate"
+      @update:model-value="handleSelectionUpdate"
       @change="handleSelectionChange"
       @focus="isFocused = true"
       @blur="handleBlur"
-      @keyup.enter="handleCommit"
     >
       <el-option
-        v-for="customer in visibleCustomers"
-        :key="customer.id"
-        :label="formatCustomerDisplay(customer)"
-        :value="customer.name"
+        v-for="option in suggestions"
+        :key="option.key"
+        :label="option.label"
+        :value="option"
       >
-        <div class="customer-suggestion">
-          <strong>{{ formatCustomerDisplay(customer) }}</strong>
+        <div v-if="option.customer.id" class="customer-suggestion">
+          <strong>{{ option.label }}</strong>
           <el-tooltip content="删除客户" placement="top">
             <el-button
               class="customer-suggestion__delete"
-              :disabled="disabled || deletingCustomerId === customer.id"
+              :disabled="disabled || deletingCustomerId === option.customer.id"
               :icon="Delete"
               text
               size="small"
               aria-label="删除客户"
-              @click.stop.prevent="deleteSavedCustomer(customer)"
+              @click.stop.prevent="deleteSavedCustomer(option.customer)"
             />
           </el-tooltip>
         </div>
-      </el-option>
-      <el-option v-for="value in visibleHistory" :key="`history:${value}`" :label="value" :value="value">
-        <div class="customer-history-suggestion">
-          <strong>{{ value }}</strong>
+        <div v-else class="customer-history-suggestion">
+          <strong>{{ option.label }}</strong>
           <span>历史填写</span>
         </div>
       </el-option>
+      <template v-if="suggestions.length" #footer>
+        <div v-if="hasMore">还有匹配结果，请输入更完整的名称或号码。</div>
+        <el-button link size="small" @mousedown.prevent @click="applyManualEntry">使用输入内容</el-button>
+      </template>
     </el-select>
 
     <span v-if="showEmptyLabel" class="customer-empty-label">{{ customerRoleLabel }}</span>
@@ -58,8 +61,18 @@
       <el-tooltip content="新增客户" placement="top">
         <el-button :disabled="disabled" size="small" :icon="Plus" aria-label="新增客户" @click="showCreate = true" />
       </el-tooltip>
-      <el-tooltip content="复制客户信息" placement="top">
-        <el-button :disabled="!copyText || copying" :loading="copying" size="small" :icon="CopyDocument" aria-label="复制客户信息" @click="copyCustomerInfo" />
+      <el-dropdown v-if="customerRole === 'recipient' && copyEntries.length > 1" trigger="click" :disabled="copying" @command="copyCustomerInfo">
+        <el-button size="small" :icon="CopyDocument" :loading="copying" aria-label="选择要复制的客户" title="选择要复制的客户" />
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-for="(text, index) in copyEntries" :key="index" :command="text">
+              <span class="customer-copy-entry">{{ text }}</span>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+      <el-tooltip v-else content="复制客户信息" placement="top">
+        <el-button :disabled="!copyText || copying" :loading="copying" size="small" :icon="CopyDocument" aria-label="复制客户信息" @click="copyCustomerInfo(copyText)" />
       </el-tooltip>
     </div>
 
@@ -91,7 +104,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { checkBlacklist } from '@/api/blacklist'
-import { createCustomer, deleteCustomer, searchCustomers } from '@/api/customer'
+import { createCustomer, deleteCustomer } from '@/api/customer'
 import { searchLabCustomerHistory } from '@/api/labSheet'
 import type { BlacklistRecord } from '@/types/blacklist'
 import type { Customer } from '@/types/customer'
@@ -116,10 +129,13 @@ const emit = defineEmits<{
   blacklistHit: [records: BlacklistRecord[]]
 }>()
 
-const selectedNames = ref<string[]>(splitCustomerText(props.modelValue))
-const customerOptions = ref<Customer[]>(props.selectedCustomers || [])
-const matchedCustomerIds = ref<Set<string> | null>(null)
-const historyMatches = ref<string[]>([])
+type CustomerOption = { key: string; label: string; customer: Customer }
+type SelectedValue = string | CustomerOption
+
+const selectedValues = ref<SelectedValue[]>(restoreSelection())
+const suggestions = ref<CustomerOption[]>([])
+const hasMore = ref(false)
+const searchText = ref('')
 let searchGeneration = 0
 const customerSelectRef = ref<{ blur: () => void } | null>(null)
 const searching = ref(false)
@@ -135,49 +151,21 @@ const createForm = reactive({
   wechatNickname: ''
 })
 
-watch(
-  () => props.modelValue,
-  (value) => {
-    const nextNames = splitCustomerText(value)
-    if (nextNames.join('|') === selectedNames.value.join('|')) return
-    selectedNames.value = nextNames
-  }
-)
-
-watch(
-  () => props.selectedCustomers,
-  (customers) => {
-    mergeCustomerOptions(customers || [])
-  },
-  { immediate: true }
-)
+watch(() => [props.modelValue, props.selectedCustomers], () => {
+  selectedValues.value = restoreSelection()
+})
 
 onBeforeUnmount(() => { searchGeneration += 1 })
 
-const visibleCustomers = computed(() => {
-  const ids = matchedCustomerIds.value
-  return ids === null ? customerOptions.value : customerOptions.value.filter((customer) => ids.has(customer.id))
-})
-const visibleHistory = computed(() => {
-  const names = new Set(visibleCustomers.value.map((customer) => customer.name))
-  return historyMatches.value.filter((value) => !names.has(value))
-})
-const selectedExistingCustomers = computed(() => selectedNames.value.map(findCustomerByName).filter(Boolean) as Customer[])
 const customerRoleLabel = computed(() => props.customerRole === 'payer' ? '付款客户' : '数据发送')
-const showEmptyLabel = computed(() => !selectedNames.value.length && !isFocused.value)
+const showEmptyLabel = computed(() => !selectedValues.value.length && !isFocused.value)
 const canSaveCustomer = computed(() =>
   Boolean(createForm.name.trim() || createForm.phone.trim() || createForm.wechat.trim() || createForm.wechatNickname.trim())
 )
 
-const copyText = computed(() => {
-  if (!selectedNames.value.length) return ''
-  const lines = selectedNames.value.map((name) => {
-    const customer = findCustomerByName(name)
-    if (!customer) return name
-    return formatCustomerDisplay(customer)
-  })
-  return lines.join('\n')
-})
+const copyEntries = computed(() => selectedValues.value
+  .map((value) => typeof value === 'string' ? value : formatCustomerDisplay(value.customer)))
+const copyText = computed(() => copyEntries.value.join('\n'))
 
 function splitCustomerText(value?: string) {
   return (value || '')
@@ -186,16 +174,26 @@ function splitCustomerText(value?: string) {
     .filter(Boolean)
 }
 
-function mergeCustomerOptions(customers: Customer[]) {
-  const byId = new Map(customerOptions.value.map((customer) => [customer.id, customer]))
-  for (const customer of customers) {
-    byId.set(customer.id, customer)
-  }
-  customerOptions.value = Array.from(byId.values())
+function restoreSelection(): SelectedValue[] {
+  return splitCustomerText(props.modelValue).flatMap<SelectedValue>((name) => {
+    const customers = props.selectedCustomers?.filter((customer) => customer.name === name) || []
+    return customers.length ? customers.map((customer) => customerOption(customer)) : [name]
+  })
 }
 
-function findCustomerByName(name: string) {
-  return customerOptions.value.find((customer) => customer.name === name)
+function customerOption(customer: Customer, matches: Customer[] = []): CustomerOption {
+  const phone = (customer.phone || '').replace(/\D/g, '')
+  let tail = phone.slice(-4)
+  const otherPhones = matches.filter((other) => other !== customer && other.name === customer.name)
+    .map((other) => (other.phone || '').replace(/\D/g, ''))
+  while (tail.length < phone.length && otherPhones.some((other) => other.endsWith(tail))) {
+    tail = phone.slice(-(tail.length + 1))
+  }
+  return {
+    key: customer.id || JSON.stringify([customer.name, phone]),
+    label: phone ? `${customer.name} · 尾号 ${tail}` : customer.name,
+    customer
+  }
 }
 
 function formatCustomerDisplay(customer: Customer) {
@@ -211,36 +209,48 @@ function formatCustomerDisplay(customer: Customer) {
 }
 
 function emitSelectedCustomers() {
-  const customers = selectedExistingCustomers.value
-  emit('update', buildSampleCustomerPatch(props.customerRole, selectedNames.value, customers))
+  const names = selectedValues.value.map((value) => typeof value === 'string' ? value : value.customer.name)
+  const customers = selectedValues.value.flatMap((value) => typeof value === 'string' || (!value.customer.id && !value.customer.phone &&
+    !value.customer.wechat && !value.customer.wechatNickname && !value.customer.note) ? [] : [value.customer])
+  emit('update', buildSampleCustomerPatch(props.customerRole, names, customers))
 }
 
-function handleSelectedNamesUpdate(value: string[]) {
-  const names = normalizeSelectedNames(value)
-  selectedNames.value = names
+function handleSelectionUpdate(values: SelectedValue[]) {
+  const unique = new Map<string, SelectedValue>()
+  for (const value of values) {
+    if (typeof value !== 'string') unique.set(value.key, value)
+    else if (value.trim()) unique.set(value.trim(), value.trim())
+  }
+  const selected = [...unique.values()]
+  selectedValues.value = props.selectionLimit > 0 ? selected.slice(-props.selectionLimit) : selected
   emitSelectedCustomers()
 }
 
-function normalizeSelectedNames(value: string[]) {
-  const names = Array.from(new Set(value.map((name) => name.trim()).filter(Boolean)))
-  if (props.selectionLimit <= 0 || names.length <= props.selectionLimit) return names
-  return names.slice(-props.selectionLimit)
-}
-
 function handleSelectionChange() {
-  if (!selectedNames.value.length) return
+  if (!selectedValues.value.length) return
   closeCustomerDropdown()
 }
 
+function applyManualEntry() {
+  selectManualText(searchText.value)
+}
+
+function commitTypedText(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || suggestions.value.length || !(event.target instanceof HTMLInputElement)) return
+  const text = event.target.value.trim()
+  if (!text) return
+  event.preventDefault()
+  event.stopPropagation()
+  selectManualText(text)
+}
+
+function selectManualText(text: string) {
+  handleSelectionUpdate([...selectedValues.value, text])
+  handleSelectionChange()
+}
+
 function closeCustomerDropdown() {
-  void nextTick(() => {
-    window.setTimeout(() => {
-      customerSelectRef.value?.blur()
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur()
-      }
-    }, 0)
-  })
+  void nextTick(() => customerSelectRef.value?.blur())
 }
 
 async function deleteSavedCustomer(customer: Customer) {
@@ -258,12 +268,9 @@ async function deleteSavedCustomer(customer: Customer) {
   deletingCustomerId.value = customer.id
   try {
     await deleteCustomer(customer.id, customer.updatedAt || '')
-    customerOptions.value = customerOptions.value.filter((item) => item.id !== customer.id)
-    const wasSelected = selectedNames.value.includes(customer.name)
-    if (wasSelected) {
-      selectedNames.value = selectedNames.value.filter((name) => name !== customer.name)
-      emitSelectedCustomers()
-    }
+    suggestions.value = suggestions.value.filter((option) => option.customer.id !== customer.id)
+    const selected = selectedValues.value.filter((value) => typeof value === 'string' || value.customer.id !== customer.id)
+    if (selected.length !== selectedValues.value.length) handleSelectionUpdate(selected)
     ElMessage.success('客户信息已删除')
   } catch {
     ElMessage.error('客户信息删除失败，请稍后重试')
@@ -272,33 +279,37 @@ async function deleteSavedCustomer(customer: Customer) {
   }
 }
 
-async function querySearch(query: string) {
-  const generation = ++searchGeneration
-  const keyword = query.trim()
-  matchedCustomerIds.value = new Set()
-  historyMatches.value = []
-  searching.value = true
-  const [customers, history] = await Promise.allSettled([
-    searchCustomers(keyword),
-    keyword ? searchLabCustomerHistory(props.customerRole, keyword) : Promise.resolve([])
-  ])
-  if (generation !== searchGeneration) return
-  if (customers.status === 'fulfilled') {
-    mergeCustomerOptions(customers.value)
-    matchedCustomerIds.value = new Set(customers.value.map((customer) => customer.id))
-  }
-  if (history.status === 'fulfilled') historyMatches.value = history.value
+function resetSearch() {
+  searchGeneration += 1
+  suggestions.value = []
+  hasMore.value = false
   searching.value = false
 }
 
-async function handleCommit() {
-  if (selectedNames.value.length) closeCustomerDropdown()
-  await checkBlacklistAfterCommit(copyText.value || selectedNames.value.join(' '))
+async function querySearch(query: string) {
+  resetSearch()
+  const generation = searchGeneration
+  const keyword = query.trim()
+  searchText.value = keyword
+  const phoneQuery = /^[\d\s()+-]+$/.test(keyword)
+  if (keyword.length > 120 || (phoneQuery ? keyword.replace(/\D/g, '').length < 4 : keyword.length < 2)) return
+  searching.value = true
+  try {
+    const result = await searchLabCustomerHistory(props.customerRole, keyword)
+    if (generation !== searchGeneration) return
+    suggestions.value = result.items.map((customer) => customerOption(customer, result.items))
+    hasMore.value = result.hasMore
+  } catch {
+    // The shared request handler reports failures. Manual entry remains available.
+  } finally {
+    if (generation === searchGeneration) searching.value = false
+  }
 }
 
 async function handleBlur() {
   isFocused.value = false
-  await handleCommit()
+  resetSearch()
+  await checkBlacklistAfterCommit(copyText.value)
 }
 
 async function checkBlacklistAfterCommit(keyword: string) {
@@ -307,10 +318,8 @@ async function checkBlacklistAfterCommit(keyword: string) {
   if (result.hit) emit('blacklistHit', result.records)
 }
 
-async function copyCustomerInfo() {
-  if (copying.value) return
-  const text = copyText.value
-  if (!text) return
+async function copyCustomerInfo(text: string) {
+  if (copying.value || !text) return
   copying.value = true
   try {
     await writeTextToClipboard(text)
@@ -343,11 +352,9 @@ async function createNewCustomer() {
       wechat: trimmedForm.wechat || undefined,
       wechatNickname: trimmedForm.wechatNickname || undefined
     })
-    mergeCustomerOptions([customer])
-    selectedNames.value = props.customerRole === 'payer'
-      ? [customer.name]
-      : Array.from(new Set([...selectedNames.value, customer.name]))
-    emitSelectedCustomers()
+    const option = customerOption(customer)
+    if (props.customerRole === 'payer') handleSelectionUpdate([option])
+    else handleSelectionUpdate([...selectedValues.value.filter((value) => value !== customer.name), option])
     ElMessage.success('客户信息已新增')
     showCreate.value = false
   } catch {
@@ -401,6 +408,12 @@ function resetCreateForm() {
     margin-left: 0;
     padding: 0;
   }
+}
+
+.customer-copy-entry {
+  max-width: min(320px, calc(100vw - 40px));
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .customer-suggestion {

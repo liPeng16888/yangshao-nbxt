@@ -7,6 +7,7 @@ export const frontendMenuPermissionGroups = [
     key: 'LAB_REPORT',
     children: ['LAB_REPORT_IMAGE_TEMPLATE', 'LAB_REPORT_SMS_TEMPLATE']
   },
+  { key: 'EXPRESS_SAMPLES', children: ['EXPRESS_SAMPLES'] },
   {
     key: 'ATTENDANCE',
     children: [

@@ -16,8 +16,8 @@ export function buildSampleCustomerPatch(
   names: string[],
   customers: Customer[]
 ): Partial<LabSampleInput> {
-  const customerIds = customers.map((customer) => customer.id)
-  const customerText = names.map((name) => name.trim()).filter(Boolean).join('、')
+  const customerIds = customers.map((customer) => customer.id).filter(Boolean)
+  const customerText = [...new Set(names.map((name) => name.trim()).filter(Boolean))].join('、')
 
   if (role === 'recipient') {
     return {

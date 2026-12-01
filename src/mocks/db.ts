@@ -1,7 +1,7 @@
 import dayjs from 'dayjs'
 import type { AuthResponse, AuthUser, LoginPayload, RegisterPayload, UpdatePasswordPayload } from '@/types/auth'
 import type { BlacklistCheckResult, BlacklistPayload, BlacklistRecord } from '@/types/blacklist'
-import type { Customer, CustomerPayload } from '@/types/customer'
+import type { Customer, CustomerPayload, CustomerSuggestions } from '@/types/customer'
 import type { FinanceEntry, FinancePayload } from '@/types/finance'
 import type { CustomerSampleStats, CustomerSampleStatsReport } from '@/types/financeBills'
 import type {
@@ -938,9 +938,11 @@ export async function mockCustomerSampleStats(startDate: string, endDate: string
   const customerOptions = new Set(customers.filter((customer) => customer.frontendUserId === owner)
     .map((customer) => customer.name.trim()).filter(Boolean))
   const rows = new Map<string, CustomerSampleStats>()
-  for (const sheet of labSheets.values()) {
-    if (mockLabSheetOwnerById.get(sheet.id) !== owner || sheet.date < startDate || sheet.date > endDate) continue
-    for (const { inputs } of sheet.sampleBlocks) {
+  const sheets = [...labSheets.values()]
+    .filter((sheet) => mockLabSheetOwnerById.get(sheet.id) === owner && sheet.date >= startDate && sheet.date <= endDate)
+    .sort((a, b) => b.date.localeCompare(a.date))
+  for (const sheet of sheets) {
+    for (const { id, index, inputs } of [...sheet.sampleBlocks].sort((a, b) => a.index - b.index)) {
       const customer = getPayerCustomerName(inputs).trim()
       if (!customer || customer === '无信息') continue
       customerOptions.add(customer)
@@ -949,6 +951,14 @@ export async function mockCustomerSampleStats(startDate: string, endDate: string
       const status = incomePaymentStatuses.find((value) => value === inputs.paymentStatus) ?? '未选择'
       row.total += 1
       row.counts[status] += 1
+      row.samples.push({
+        id,
+        date: sheet.date,
+        sequence: inputs.sequence?.trim() || String(index).padStart(3, '0'),
+        elements: inputs.elementNote?.trim() || '',
+        amount: typeof inputs.price === 'number' && Number.isFinite(inputs.price) ? Number(inputs.price.toFixed(2)) : null,
+        status
+      })
       rows.set(customer, row)
     }
   }
@@ -959,25 +969,58 @@ export async function mockCustomerSampleStats(startDate: string, endDate: string
   }
 }
 
-export async function mockSearchLabCustomerHistory(role: SampleCustomerRole, keyword: string, canViewHistory: boolean) {
+export async function mockSearchLabCustomerHistory(role: SampleCustomerRole, keyword: string, canViewHistory: boolean): Promise<CustomerSuggestions> {
   const query = keyword.trim().toLowerCase()
-  if (!query || query.length > 120) return []
-  const field = role === 'payer' ? 'customerText' : 'recipientCustomerText'
-  const sheets = Array.from(labSheets.values())
-    .filter((sheet) => mockLabSheetOwnerById.get(sheet.id) === currentDataOwnerId() &&
-      (canViewHistory || sheet.date === businessDateInBeijing()))
-    .sort((left, right) => right.date.localeCompare(left.date))
-  const matches = new Set<string>()
-  for (const sheet of sheets) {
-    const blocks = [...sheet.sampleBlocks].sort((left, right) => (right.updatedAt || '').localeCompare(left.updatedAt || ''))
-    for (const block of blocks) {
-      for (const value of (block.inputs[field] || '').split(/[、,\n]/).map((value) => value.trim())) {
-        if (value.toLowerCase().includes(query)) matches.add(value)
-        if (matches.size === 20) return [...matches]
+  const phoneQuery = /^[\d\s()+-]+$/.test(query)
+  const queryPhone = phoneQuery ? query.replace(/\D/g, '') : ''
+  if (query.length > 120 || (phoneQuery ? queryPhone.length < 4 : query.length < 2)) return { items: [], hasMore: false }
+  const matches = new Map<string, { customer: Customer; rank: number; sameRole: boolean; date: string }>()
+  const namesWithPhone = new Set<string>()
+  const ownerId = currentDataOwnerId()
+  const today = businessDateInBeijing()
+
+  function collect(customer: Customer, sameRole = false, date = '') {
+    const name = customer.name?.trim().toLowerCase()
+    if (!name) return
+    const phone = (customer.phone || '').replace(/\D/g, '')
+    const phoneMatch = Boolean(queryPhone && phone.includes(queryPhone))
+    if (!phoneMatch && ![name, customer.wechat, customer.wechatNickname].some((value) => value?.toLowerCase().includes(query))) return
+    const rank = name === query || (phoneMatch && phone === queryPhone) ? 0 : name.startsWith(query) || phoneMatch ? 1 : 2
+    const key = JSON.stringify([name, phone])
+    const previous = matches.get(key)
+    const usePrevious = previous && (previous.customer.id || (!customer.id && (
+      Number(previous.sameRole) > Number(sameRole) || (previous.sameRole === sameRole && previous.date >= date)
+    )))
+    matches.set(key, {
+      customer: usePrevious ? previous.customer : customer,
+      rank: Math.min(rank, previous?.rank ?? rank),
+      sameRole: sameRole || Boolean(previous?.sameRole),
+      date: date > (previous?.date || '') ? date : previous?.date || ''
+    })
+    if (phone) namesWithPhone.add(name)
+  }
+
+  for (const customer of customers) {
+    if (customer.frontendUserId === ownerId) collect(publicCustomer(customer))
+  }
+  for (const sheet of labSheets.values()) {
+    if (mockLabSheetOwnerById.get(sheet.id) !== ownerId || (!canViewHistory && sheet.date !== today)) continue
+    for (const { inputs } of sheet.sampleBlocks) {
+      for (const [sourceRole, names, snapshots] of [
+        ['payer', inputs.customerText, inputs.customers],
+        ['recipient', inputs.recipientCustomerText, inputs.recipientCustomers]
+      ] as const) {
+        for (const customer of snapshots || []) collect({ ...customer, id: '', updatedAt: undefined }, role === sourceRole, sheet.date)
+        for (const name of (names || '').split(/[、,\n]/)) collect({ id: '', name: name.trim() }, role === sourceRole, sheet.date)
       }
     }
   }
-  return [...matches]
+  const results = [...matches.values()]
+    .filter(({ customer }) => /\d/.test(customer.phone || '') || !namesWithPhone.has(customer.name.trim().toLowerCase()))
+    .sort((a, b) => a.rank - b.rank || Number(b.sameRole) - Number(a.sameRole) || b.date.localeCompare(a.date) ||
+      (b.customer.updatedAt || '').localeCompare(a.customer.updatedAt || '') || a.customer.name.localeCompare(b.customer.name, 'zh-CN') ||
+      (a.customer.phone || '').localeCompare(b.customer.phone || ''))
+  return { items: results.slice(0, 8).map(({ customer }) => customer), hasMore: results.length > 8 }
 }
 
 export async function mockListLabSampleChangeRequests(filters: LabSampleChangeRequestFilters = {}): Promise<LabSampleChangeRequestSummary[]> {
@@ -1191,7 +1234,7 @@ function hasVisibleMockSampleInput(inputs: LabSampleInput) {
 
 export async function mockSearchCustomers(keyword: string) {
   const query = keyword.trim().toLowerCase()
-  const scopedCustomers = customers.filter((item) => item.frontendUserId === currentUser.id)
+  const scopedCustomers = customers.filter((item) => item.frontendUserId === currentDataOwnerId())
   const data = query
     ? scopedCustomers.filter((item) => `${item.name}${item.phone || ''}${item.wechat || ''}${item.wechatNickname || ''}`.toLowerCase().includes(query))
     : scopedCustomers
@@ -1203,7 +1246,7 @@ export async function mockCreateCustomer(payload: CustomerPayload) {
   if (!customerName) throw new Error('请至少填写一项客户信息')
   const customer: StoredCustomer = {
     id: `c-${Date.now()}`,
-    frontendUserId: currentUser.id,
+    frontendUserId: currentDataOwnerId(),
     name: customerName,
     phone: payload.phone?.trim() || undefined,
     wechat: payload.wechat?.trim() || undefined,
@@ -1215,9 +1258,9 @@ export async function mockCreateCustomer(payload: CustomerPayload) {
 }
 
 export async function mockDeleteCustomer(id: string) {
-  const customer = customers.find((item) => item.id === id && item.frontendUserId === currentUser.id)
+  const customer = customers.find((item) => item.id === id && item.frontendUserId === currentDataOwnerId())
   if (!customer) throw new Error('客户信息不存在')
-  customers = customers.filter((item) => item.id !== id || item.frontendUserId !== currentUser.id)
+  customers = customers.filter((item) => item !== customer)
   return delay({ id })
 }
 

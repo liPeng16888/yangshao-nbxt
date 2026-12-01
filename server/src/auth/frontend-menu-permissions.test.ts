@@ -9,6 +9,7 @@ describe('frontend menu permission catalog', () => {
       'DATA_COEFFICIENT',
       'LAB_REPORT_IMAGE_TEMPLATE',
       'LAB_REPORT_SMS_TEMPLATE',
+      'EXPRESS_SAMPLES',
       'ATTENDANCE_OVERVIEW',
       'ATTENDANCE_EMPLOYEES',
       'ATTENDANCE_SCHEDULES',
@@ -45,7 +46,7 @@ describe('frontend menu permission catalog', () => {
       'FINANCE_UNSETTLED',
       'FINANCE_MONTHLY_SETTLEMENT'
     ])
-    expect(new Set(allFrontendMenuPermissions).size).toBe(27)
+    expect(new Set(allFrontendMenuPermissions).size).toBe(28)
     expect(frontendMenuPermissionGroups.every((group) => group.children.length > 0)).toBe(true)
   })
 })

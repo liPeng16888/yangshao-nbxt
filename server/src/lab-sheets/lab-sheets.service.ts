@@ -13,6 +13,7 @@ import {
 } from '../shared-prepaid/shared-prepaid-ledger.service'
 import { SharedPrepaidRealtimeService } from '../shared-prepaid/shared-prepaid-realtime.service'
 import { toSampleRetestDto, type SampleRetestRow } from './sample-retest.dto'
+import { customerSuggestionsQuery, type CustomerSuggestion } from './customer-suggestions'
 
 const prepaidTupleFields = ['paymentStatus', 'price', 'prepaidMemberId', 'prepaidMemberPhone']
 
@@ -416,6 +417,21 @@ export class LabSheetsService {
       LIMIT 20
     `
     return rows.map((row) => row.value)
+  }
+
+  async searchCustomerSuggestions(
+    frontendUserId: string,
+    role: 'payer' | 'recipient',
+    keyword: string,
+    canViewHistory: boolean
+  ) {
+    const query = keyword.trim()
+    const phoneQuery = /^[\d\s()+-]+$/.test(query)
+    if (query.length > 120 || (phoneQuery ? query.replace(/\D/g, '').length < 4 : query.length < 2)) {
+      return { items: [], hasMore: false }
+    }
+    const rows = await this.prisma.$queryRaw<CustomerSuggestion[]>(customerSuggestionsQuery(frontendUserId, role, query, canViewHistory))
+    return { items: rows.slice(0, 8), hasMore: rows.length > 8 }
   }
 
   async ensureSheet(frontendUserId: string, date: string) {

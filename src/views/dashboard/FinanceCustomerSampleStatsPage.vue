@@ -51,6 +51,10 @@
             <dl>
               <div v-for="status in statuses" :key="status"><dt>{{ status }}</dt><dd>{{ row.counts[status] }}</dd></div>
             </dl>
+            <button class="stats-details-toggle" type="button" :aria-expanded="expandedCustomers.has(row.customer)" @click="toggleDetails(row.customer)">
+              {{ expandedCustomers.has(row.customer) ? '收起样品明细' : '展开样品明细' }}
+            </button>
+            <CustomerSampleDetails v-if="expandedCustomers.has(row.customer)" :customer="row.customer" :samples="row.samples ?? []" />
           </article>
         </div>
         <div v-else-if="visibleRows.length" class="stats-table-wrap">
@@ -63,11 +67,23 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in visibleRows" :key="row.customer">
-                <th scope="row">{{ row.customer }}</th>
-                <td><strong>{{ row.total }}</strong></td>
-                <td v-for="status in statuses" :key="status">{{ row.counts[status] }}</td>
-              </tr>
+              <template v-for="row in visibleRows" :key="row.customer">
+                <tr>
+                  <th scope="row">
+                    <span class="stats-customer-name">{{ row.customer }}</span>
+                    <button class="stats-details-toggle" type="button" :aria-expanded="expandedCustomers.has(row.customer)" @click="toggleDetails(row.customer)">
+                      {{ expandedCustomers.has(row.customer) ? '收起样品明细' : '展开样品明细' }}
+                    </button>
+                  </th>
+                  <td><strong>{{ row.total }}</strong></td>
+                  <td v-for="status in statuses" :key="status">{{ row.counts[status] }}</td>
+                </tr>
+                <tr v-if="expandedCustomers.has(row.customer)">
+                  <td :colspan="2 + statuses.length">
+                    <CustomerSampleDetails :customer="row.customer" :samples="row.samples ?? []" />
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
@@ -81,6 +97,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getCustomerSampleStats } from '@/api/financeBills'
+import CustomerSampleDetails from '@/components/finance/CustomerSampleDetails.vue'
 import { useMobileLayout } from '@/composables/useMobileLayout'
 import type { CustomerSampleStatsReport } from '@/types/financeBills'
 import { businessDateInBeijing } from '@/utils/date'
@@ -91,6 +108,7 @@ const { isMobileLayout } = useMobileLayout()
 const startDate = ref(`${today.slice(0, 7)}-01`)
 const endDate = ref(today)
 const selectedCustomers = ref<string[]>([])
+const expandedCustomers = ref(new Set<string>())
 const report = ref<CustomerSampleStatsReport | null>(null)
 const appliedRange = ref('')
 const loading = ref(false)
@@ -114,6 +132,12 @@ const totals = computed(() => {
   return sum
 })
 
+function toggleDetails(customer: string) {
+  const expanded = expandedCustomers.value
+  if (expanded.has(customer)) expanded.delete(customer)
+  else expanded.add(customer)
+}
+
 async function loadReport() {
   if (!validRange.value || loading.value) return
   const from = startDate.value
@@ -126,6 +150,7 @@ async function loadReport() {
     const result = await getCustomerSampleStats(from, to, request.signal)
     if (request.signal.aborted) return
     report.value = result
+    expandedCustomers.value.clear()
     appliedRange.value = `${from} 至 ${to}`
   } catch {
     if (!request.signal.aborted) error.value = true
@@ -194,6 +219,18 @@ onBeforeUnmount(() => activeRequest?.abort())
 .stats-table :is(th, td) { padding: 10px 12px; border-bottom: 1px solid var(--ui-line-soft); text-align: right; white-space: nowrap; }
 .stats-table thead { background: var(--ui-surface-subtle); }
 .stats-table tr > :first-child { min-width: 112px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.stats-details-toggle {
+  display: block;
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-accent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.stats-details-toggle:hover { text-decoration: underline; }
 .stats-customer-cards { display: grid; gap: 10px; }
 .stats-customer-card { padding: 12px; border: 1px solid var(--ui-line); border-radius: 6px; }
 .stats-customer-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }

@@ -17,6 +17,7 @@ describe('frontend navigation permissions', () => {
     expect(frontendNavigation.map((item) => item.key)).toEqual([
       'DATA',
       'LAB_REPORT',
+      'EXPRESS_SAMPLES',
       'ATTENDANCE',
       'PREPAID',
       'FINANCE',
@@ -39,8 +40,8 @@ describe('frontend navigation permissions', () => {
       'FINANCE_UNSETTLED',
       'FINANCE_MONTHLY_SETTLEMENT'
     ])
-    expect(allFrontendNavigationPermissions).toHaveLength(26)
-    expect(new Set(allFrontendNavigationPermissions).size).toBe(26)
+    expect(allFrontendNavigationPermissions).toHaveLength(27)
+    expect(new Set(allFrontendNavigationPermissions).size).toBe(27)
     expect(allFrontendNavigationPermissions).not.toContain('ATTENDANCE_OVERVIEW')
     expect(frontendNavigation.every((item) => item.permission || item.children?.length)).toBe(true)
   })
@@ -61,6 +62,9 @@ describe('frontend navigation permissions', () => {
   })
 
   it('maps direct URLs to leaves and rejects denied paths', () => {
+    expect(permissionForPath('/express-samples')).toBe('EXPRESS_SAMPLES')
+    expect(canAccessPath(incomeOnly, '/express-samples')).toBe(false)
+    expect(canAccessPath({ ...incomeOnly, permissions: ['EXPRESS_SAMPLES'] }, '/express-samples')).toBe(true)
     expect(permissionForPath('/medicine-inventory/inbound')).toBe('MEDICINE_INBOUND')
     expect(permissionForPath('/prepaid/settlements')).toBe('PREPAID_SETTLEMENTS')
     expect(canAccessPath(incomeOnly, '/finance/income')).toBe(true)

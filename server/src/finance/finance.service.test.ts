@@ -7,11 +7,12 @@ import { FinanceService } from './finance.service'
 
 describe('FinanceService customer sample statistics', () => {
   it('counts each detected sample under its payer and current payment status', async () => {
-    const sample = (inputs: Record<string, unknown>) => ({ inputs })
+    let index = 0
+    const sample = (inputs: Record<string, unknown>) => ({ id: `sample-${++index}`, index, inputs })
     const prisma = {
       customer: { findMany: vi.fn().mockResolvedValue([{ name: '零样品客户' }]) },
-      labSheet: { findMany: vi.fn().mockResolvedValue([{ sampleBlocks: [
-        sample({ customerText: '甲客户', ironRaw: 0, siliconRaw: 2, paymentStatus: '已结款' }),
+      labSheet: { findMany: vi.fn().mockResolvedValue([{ date: '2026-11-29', sampleBlocks: [
+        sample({ customerText: '甲客户', sequence: 'A-01', elementNote: '铁、硅', price: 0, ironRaw: 0, siliconRaw: 2, paymentStatus: '已结款' }),
         sample({ customerText: '甲客户', aluminumRaw: '1.2', paymentStatus: '未结款' }),
         sample({ customerText: '甲客户', ironRaw: 1, recipientCustomerText: '数据发送对象', paymentStatus: '月结款' }),
         sample({ customers: [{ name: '乙客户' }], densityRaw: 1, paymentStatus: '预存款' }),
@@ -26,15 +27,21 @@ describe('FinanceService customer sample statistics', () => {
 
     expect(prisma.labSheet.findMany).toHaveBeenCalledWith({
       where: { frontendUserId: 'front-1', date: { gte: '2026-11-01', lte: '2026-11-29' } },
-      select: { sampleBlocks: { select: { inputs: true } } }
+      orderBy: { date: 'desc' },
+      select: { date: true, sampleBlocks: { orderBy: { index: 'asc' }, select: { id: true, index: true, inputs: true } } }
     })
     expect(prisma.customer.findMany).toHaveBeenCalledWith({ where: { frontendUserId: 'front-1' }, select: { name: true } })
     expect(result.customerOptions).toEqual(expect.arrayContaining(['甲客户', '乙客户', '零样品客户']))
     expect(result.customerOptions).toHaveLength(3)
     expect(result.rows).toEqual(expect.arrayContaining([
-      { customer: '甲客户', total: 3, counts: { 已结款: 1, 未结款: 1, 月结款: 1, 预存款: 0, 未选择: 0 } },
-      { customer: '乙客户', total: 2, counts: { 已结款: 0, 未结款: 0, 月结款: 0, 预存款: 1, 未选择: 1 } }
+      expect.objectContaining({ customer: '甲客户', total: 3, counts: { 已结款: 1, 未结款: 1, 月结款: 1, 预存款: 0, 未选择: 0 } }),
+      expect.objectContaining({ customer: '乙客户', total: 2, counts: { 已结款: 0, 未结款: 0, 月结款: 0, 预存款: 1, 未选择: 1 } })
     ]))
+    expect(result.rows.find((row) => row.customer === '甲客户')?.samples).toEqual([
+      { id: 'sample-1', date: '2026-11-29', sequence: 'A-01', elements: '铁、硅', amount: 0, status: '已结款' },
+      { id: 'sample-2', date: '2026-11-29', sequence: '002', elements: '', amount: null, status: '未结款' },
+      { id: 'sample-3', date: '2026-11-29', sequence: '003', elements: '', amount: null, status: '月结款' }
+    ])
     expect(result.rows).toHaveLength(2)
   })
 

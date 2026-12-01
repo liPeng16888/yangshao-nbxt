@@ -38,6 +38,7 @@ defineProps<{ rows: AdminFrontendSubAccount[] }>()
 const permissionCatalog: Array<{ label: string; children: Array<[FrontendMenuPermission, string]> }> = [
   { label: '数据计算', children: [['DATA_MAIN', '数据计算'], ['DATA_STANDARD_SAMPLE', '标样计算'], ['DATA_COEFFICIENT', '系数计算']] },
   { label: '化验报告', children: [['LAB_REPORT_IMAGE_TEMPLATE', '图片模板'], ['LAB_REPORT_SMS_TEMPLATE', '短信模板']] },
+  { label: '快递样品登记', children: [['EXPRESS_SAMPLES', '快递样品登记']] },
   { label: '员工考勤', children: [['ATTENDANCE_OVERVIEW', '考勤概览'], ['ATTENDANCE_EMPLOYEES', '员工档案'], ['ATTENDANCE_SCHEDULES', '排班管理'], ['ATTENDANCE_RECORDS', '考勤记录'], ['ATTENDANCE_LEAVE', '请假管理'], ['ATTENDANCE_COMPENSATION', '提成与奖金'], ['ATTENDANCE_PAYROLL', '工资统计']] },
   { label: '预充值客户', children: [['PREPAID_RECHARGE', '预存款充值'], ['PREPAID_CUSTOMERS', '预存款客户'], ['PREPAID_CONSUMPTIONS', '消费明细'], ['PREPAID_SETTLEMENTS', '转账结算']] },
   { label: '财务', children: [['FINANCE_EXPENSES', '支出账单'], ['FINANCE_INCOME', '收入账单'], ['FINANCE_CUSTOMER_SAMPLE_STATS', '客户样品统计'], ['FINANCE_UNSETTLED', '未结款'], ['FINANCE_MONTHLY_SETTLEMENT', '月结款']] },

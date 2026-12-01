@@ -1335,7 +1335,7 @@ const FormulaCell = defineComponent({
   justify-content: center;
 
   :deep(.el-input__inner) {
-    text-align: center;
+    text-align: left;
   }
 }
 

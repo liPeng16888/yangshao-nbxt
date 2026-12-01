@@ -15,3 +15,8 @@ export interface CustomerPayload {
   wechatNickname?: string
   note?: string
 }
+
+export interface CustomerSuggestions {
+  items: Customer[]
+  hasMore: boolean
+}

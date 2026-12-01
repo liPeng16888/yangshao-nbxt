@@ -45,7 +45,8 @@ const monthlyElementAliases: Record<(typeof monthlyElementDefinitions)[number]['
   burnLoss: ['灼减', '烧失', 'LOI']
 }
 type IncomeStatus = (typeof incomeStatuses)[number]
-type CustomerSampleStats = { customer: string; total: number; counts: Record<IncomeStatus, number> }
+type CustomerSampleDetail = { id: string; date: string; sequence: string; elements: string; amount: number | null; status: IncomeStatus }
+type CustomerSampleStats = { customer: string; total: number; counts: Record<IncomeStatus, number>; samples: CustomerSampleDetail[] }
 type MonthlyElementCount = { key: string; label: string; count: number }
 type FrontendExpensePayload = {
   paymentDate: string
@@ -136,7 +137,8 @@ export class FinanceService {
     const [sheets, customers] = await Promise.all([
       this.prisma.labSheet.findMany({
         where: { frontendUserId, date: { gte: startDate, lte: endDate } },
-        select: { sampleBlocks: { select: { inputs: true } } }
+        orderBy: { date: 'desc' },
+        select: { date: true, sampleBlocks: { orderBy: { index: 'asc' }, select: { id: true, index: true, inputs: true } } }
       }),
       this.prisma.customer.findMany({ where: { frontendUserId }, select: { name: true } })
     ])
@@ -154,11 +156,21 @@ export class FinanceService {
         let row = rows.get(customer)
         if (!row) {
           const counts = Object.fromEntries(incomeStatuses.map((status) => [status, 0])) as Record<IncomeStatus, number>
-          row = { customer, total: 0, counts }
+          row = { customer, total: 0, counts, samples: [] }
           rows.set(customer, row)
         }
         row.total += 1
-        row.counts[this.getIncomeStatus(inputs)] += 1
+        const status = this.getIncomeStatus(inputs)
+        row.counts[status] += 1
+        const amount = this.getSampleAmount(inputs)
+        row.samples.push({
+          id: block.id,
+          date: sheet.date,
+          sequence: (typeof inputs.sequence === 'string' && inputs.sequence.trim()) || String(block.index).padStart(3, '0'),
+          elements: typeof inputs.elementNote === 'string' ? inputs.elementNote.trim() : '',
+          amount: Number.isFinite(amount) ? amount : null,
+          status
+        })
       }
     }
     const sortNames = (left: string, right: string) => left.localeCompare(right, 'zh-CN')

@@ -165,11 +165,16 @@ export class LabSheetsController {
     @CurrentUserInfo() user: CurrentUser,
     @Query('role') role?: string,
     @Query('keyword') keyword?: string,
-    @Headers('x-ys-historical-access-grant') grant?: string
+    @Headers('x-ys-historical-access-grant') grant?: string,
+    @Query('format') format?: string
   ) {
-    if ((role !== 'payer' && role !== 'recipient') || typeof keyword !== 'string' || !keyword.trim()) return []
+    if ((role !== 'payer' && role !== 'recipient') || typeof keyword !== 'string' || !keyword.trim()) {
+      return format === 'options' ? { items: [], hasMore: false } : []
+    }
     const protectedHistory = await this.auth.isFeatureProtected(user, 'HISTORICAL_DATES')
     const canViewHistory = !protectedHistory || await this.auth.hasAccessGrant(user, grant, 'HISTORICAL_DATES')
-    return this.sheets.searchCustomerHistory(user.dataOwnerId, role, keyword, canViewHistory)
+    return format === 'options'
+      ? this.sheets.searchCustomerSuggestions(user.dataOwnerId, role, keyword, canViewHistory)
+      : this.sheets.searchCustomerHistory(user.dataOwnerId, role, keyword, canViewHistory)
   }
 }

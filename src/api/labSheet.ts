@@ -29,6 +29,7 @@ import {
   mockVoidSampleRetest
 } from '@/mocks/db'
 import type { MockSampleRetestAccess } from '@/mocks/db'
+import type { CustomerSuggestions } from '@/types/customer'
 
 const CLIENT_ID_KEY = 'ys_lab_sheet_client_id'
 
@@ -152,11 +153,11 @@ function getMockSampleAccess(feature: AccessGuardFeature): MockSampleRetestAcces
   }
 }
 
-export async function searchLabCustomerHistory(role: SampleCustomerRole, keyword: string): Promise<string[]> {
+export async function searchLabCustomerHistory(role: SampleCustomerRole, keyword: string): Promise<CustomerSuggestions> {
   if (useMocks) return mockSearchLabCustomerHistory(role, keyword, getMockSampleAccess('HISTORICAL_DATES').allowed)
   const grant = selectAccessGuardGrant(readAccessGuardSessions(), 'HISTORICAL_DATES')
   return request.get('/lab-sheets/customer-history', {
-    params: { role, keyword },
+    params: { role, keyword, format: 'options' },
     headers: grant ? { 'X-YS-Historical-Access-Grant': grant } : undefined
   })
 }

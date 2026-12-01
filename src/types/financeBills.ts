@@ -2,10 +2,20 @@ import type { SamplePaymentStatus } from './labSheet'
 
 export type IncomePaymentStatus = SamplePaymentStatus | '未选择'
 
+export interface CustomerSampleDetail {
+  id: string
+  date: string
+  sequence: string
+  elements: string
+  amount: number | null
+  status: IncomePaymentStatus
+}
+
 export interface CustomerSampleStats {
   customer: string
   total: number
   counts: Record<IncomePaymentStatus, number>
+  samples: CustomerSampleDetail[]
 }
 
 export interface CustomerSampleStatsReport {
