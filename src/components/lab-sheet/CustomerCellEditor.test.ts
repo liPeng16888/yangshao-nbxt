@@ -3,13 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import ElementPlus, { ElMessage } from 'element-plus'
 import CustomerCellEditor from './CustomerCellEditor.vue'
 import { checkBlacklist } from '@/api/blacklist'
+import { searchCustomers } from '@/api/customer'
 import { searchLabCustomerHistory } from '@/api/labSheet'
 import type { Customer, CustomerSuggestions } from '@/types/customer'
 import { writeTextToClipboard } from '@/utils/clipboard'
 
 vi.mock('@/api/customer', () => ({
   createCustomer: vi.fn(),
-  deleteCustomer: vi.fn()
+  deleteCustomer: vi.fn(),
+  searchCustomers: vi.fn()
 }))
 
 vi.mock('@/api/labSheet', () => ({
@@ -33,10 +35,41 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.mocked(checkBlacklist).mockReset().mockResolvedValue({ hit: false, records: [] })
   vi.mocked(searchLabCustomerHistory).mockReset().mockResolvedValue(emptySuggestions)
+  vi.mocked(searchCustomers).mockReset().mockResolvedValue([])
   vi.mocked(writeTextToClipboard).mockReset()
 })
 
 describe('CustomerCellEditor', () => {
+  it.each(['payer', 'recipient'] as const)('shows saved customers first, then searches history when typing into %s', async (customerRole) => {
+    const history: Customer = { id: '', name: '历史客户 8319' }
+    vi.mocked(searchCustomers).mockResolvedValue([wang])
+    vi.mocked(searchLabCustomerHistory).mockResolvedValue({ items: [history], hasMore: false })
+    const wrapper = mount(CustomerCellEditor, {
+      attachTo: document.body,
+      props: { customerRole },
+      global: { plugins: [ElementPlus] }
+    })
+    try {
+      const input = wrapper.get('input')
+      const shown = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
+        .find((option) => window.getComputedStyle(option.closest('.el-popper')!).display !== 'none')
+
+      await input.trigger('click')
+      await vi.waitFor(() => expect(shown('.customer-select-popper .customer-suggestion')?.textContent ?? '').toContain('王总'))
+      expect(searchCustomers).toHaveBeenCalledWith('')
+      expect(searchLabCustomerHistory).not.toHaveBeenCalled()
+
+      await input.setValue('8319')
+      await vi.waitFor(() => expect(shown('.customer-select-popper .customer-history-suggestion')?.textContent ?? '').toContain('历史客户 8319'))
+      expect(searchLabCustomerHistory).toHaveBeenCalledWith(customerRole, '8319')
+
+      await input.setValue('')
+      await vi.waitFor(() => expect(shown('.customer-select-popper .customer-suggestion')?.textContent ?? '').toContain('王总'))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each([
     ['payer', '开封矿业 8319', 'customerText', 'customerIds'],
     ['recipient', '检测群 8319', 'recipientCustomerText', 'recipientCustomerIds']

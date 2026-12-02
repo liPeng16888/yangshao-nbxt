@@ -1,5 +1,5 @@
 <template>
-  <div class="customer-editor" @input="resetSearch" @keydown.enter.capture="commitTypedText">
+  <div class="customer-editor" @input="handleSearchInput" @keydown.enter.capture="commitTypedText">
     <el-select
       ref="customerSelectRef"
       :model-value="selectedValues"
@@ -49,7 +49,7 @@
           <span>历史填写</span>
         </div>
       </el-option>
-      <template v-if="suggestions.length" #footer>
+      <template v-if="searchText && suggestions.length" #footer>
         <div v-if="hasMore">还有匹配结果，请输入更完整的名称或号码。</div>
         <el-button link size="small" @mousedown.prevent @click="applyManualEntry">使用输入内容</el-button>
       </template>
@@ -104,7 +104,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { checkBlacklist } from '@/api/blacklist'
-import { createCustomer, deleteCustomer } from '@/api/customer'
+import { createCustomer, deleteCustomer, searchCustomers } from '@/api/customer'
 import { searchLabCustomerHistory } from '@/api/labSheet'
 import type { BlacklistRecord } from '@/types/blacklist'
 import type { Customer } from '@/types/customer'
@@ -137,6 +137,7 @@ const suggestions = ref<CustomerOption[]>([])
 const hasMore = ref(false)
 const searchText = ref('')
 let searchGeneration = 0
+let requestedKeyword: string | undefined
 const customerSelectRef = ref<{ blur: () => void } | null>(null)
 const searching = ref(false)
 const isFocused = ref(false)
@@ -281,21 +282,33 @@ async function deleteSavedCustomer(customer: Customer) {
 
 function resetSearch() {
   searchGeneration += 1
+  requestedKeyword = undefined
+  searchText.value = ''
   suggestions.value = []
   hasMore.value = false
   searching.value = false
 }
 
-async function querySearch(query: string) {
+function handleSearchInput(event: Event) {
+  if (!(event.target instanceof HTMLInputElement)) return
   resetSearch()
-  const generation = searchGeneration
+  if (!event.target.value.trim()) void querySearch('')
+}
+
+async function querySearch(query: string) {
   const keyword = query.trim()
+  if (requestedKeyword === keyword) return
+  resetSearch()
+  requestedKeyword = keyword
+  const generation = searchGeneration
   searchText.value = keyword
   const phoneQuery = /^[\d\s()+-]+$/.test(keyword)
-  if (keyword.length > 120 || (phoneQuery ? keyword.replace(/\D/g, '').length < 4 : keyword.length < 2)) return
+  if (keyword && (keyword.length > 120 || (phoneQuery ? keyword.replace(/\D/g, '').length < 4 : keyword.length < 2))) return
   searching.value = true
   try {
-    const result = await searchLabCustomerHistory(props.customerRole, keyword)
+    const result = keyword
+      ? await searchLabCustomerHistory(props.customerRole, keyword)
+      : { items: await searchCustomers(''), hasMore: false }
     if (generation !== searchGeneration) return
     suggestions.value = result.items.map((customer) => customerOption(customer, result.items))
     hasMore.value = result.hasMore

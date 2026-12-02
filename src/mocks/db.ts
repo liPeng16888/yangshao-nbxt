@@ -969,7 +969,7 @@ export async function mockCustomerSampleStats(startDate: string, endDate: string
   }
 }
 
-export async function mockSearchLabCustomerHistory(role: SampleCustomerRole, keyword: string, canViewHistory: boolean): Promise<CustomerSuggestions> {
+export async function mockSearchLabCustomerHistory(role: SampleCustomerRole, keyword: string): Promise<CustomerSuggestions> {
   const query = keyword.trim().toLowerCase()
   const phoneQuery = /^[\d\s()+-]+$/.test(query)
   const queryPhone = phoneQuery ? query.replace(/\D/g, '') : ''
@@ -977,7 +977,6 @@ export async function mockSearchLabCustomerHistory(role: SampleCustomerRole, key
   const matches = new Map<string, { customer: Customer; rank: number; sameRole: boolean; date: string }>()
   const namesWithPhone = new Set<string>()
   const ownerId = currentDataOwnerId()
-  const today = businessDateInBeijing()
 
   function collect(customer: Customer, sameRole = false, date = '') {
     const name = customer.name?.trim().toLowerCase()
@@ -1004,7 +1003,7 @@ export async function mockSearchLabCustomerHistory(role: SampleCustomerRole, key
     if (customer.frontendUserId === ownerId) collect(publicCustomer(customer))
   }
   for (const sheet of labSheets.values()) {
-    if (mockLabSheetOwnerById.get(sheet.id) !== ownerId || (!canViewHistory && sheet.date !== today)) continue
+    if (mockLabSheetOwnerById.get(sheet.id) !== ownerId) continue
     for (const { inputs } of sheet.sampleBlocks) {
       for (const [sourceRole, names, snapshots] of [
         ['payer', inputs.customerText, inputs.customers],

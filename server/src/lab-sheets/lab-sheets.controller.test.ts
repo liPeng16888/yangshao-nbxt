@@ -54,7 +54,7 @@ describe('LabSheetsController segmented parameter access', () => {
     retests.voidRetest.mockResolvedValue({})
   })
 
-  it.each([false, true])('scopes customer suggestions to the data owner and history authorization (%s)', async (allowed) => {
+  it.each([false, true])('scopes the legacy customer-history response to the data owner and history authorization (%s)', async (allowed) => {
     auth.isFeatureProtected.mockResolvedValue(true)
     auth.hasAccessGrant.mockResolvedValue(allowed)
     const controller = new LabSheetsController(sheets as never, auth as never, retests as never)
@@ -64,8 +64,18 @@ describe('LabSheetsController segmented parameter access', () => {
     expect(auth.hasAccessGrant).toHaveBeenCalledWith(frontendSubUser, 'history-grant', 'HISTORICAL_DATES')
     expect(sheets.searchCustomerHistory).toHaveBeenCalledWith('front-1', 'recipient', '8319', allowed)
 
-    await controller.searchCustomerHistory(frontendSubUser, 'recipient', '8319', 'history-grant', 'options')
-    expect(sheets.searchCustomerSuggestions).toHaveBeenCalledWith('front-1', 'recipient', '8319', allowed)
+  })
+
+  it.each(['payer', 'recipient'] as const)('searches historical %s options for the data owner without checking the history password', async (role) => {
+    auth.isFeatureProtected.mockResolvedValue(true)
+    auth.hasAccessGrant.mockResolvedValue(false)
+    const controller = new LabSheetsController(sheets as never, auth as never, retests as never)
+
+    await controller.searchCustomerHistory(frontendSubUser, role, '8319', undefined, 'options')
+
+    expect(auth.isFeatureProtected).not.toHaveBeenCalled()
+    expect(auth.hasAccessGrant).not.toHaveBeenCalled()
+    expect(sheets.searchCustomerSuggestions).toHaveBeenCalledWith('front-1', role, '8319')
   })
 
   it('passes a denied completed-sample grant to the apply service', async () => {

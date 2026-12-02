@@ -154,11 +154,9 @@ function getMockSampleAccess(feature: AccessGuardFeature): MockSampleRetestAcces
 }
 
 export async function searchLabCustomerHistory(role: SampleCustomerRole, keyword: string): Promise<CustomerSuggestions> {
-  if (useMocks) return mockSearchLabCustomerHistory(role, keyword, getMockSampleAccess('HISTORICAL_DATES').allowed)
-  const grant = selectAccessGuardGrant(readAccessGuardSessions(), 'HISTORICAL_DATES')
+  if (useMocks) return mockSearchLabCustomerHistory(role, keyword)
   return request.get('/lab-sheets/customer-history', {
-    params: { role, keyword, format: 'options' },
-    headers: grant ? { 'X-YS-Historical-Access-Grant': grant } : undefined
+    params: { role, keyword, format: 'options' }
   })
 }
 

@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client'
-import { businessDateInBeijing } from '../common/date'
 
 export type CustomerSuggestion = {
   id: string
@@ -11,8 +10,7 @@ export type CustomerSuggestion = {
   updatedAt?: Date
 }
 
-export function customerSuggestionsQuery(ownerId: string, role: 'payer' | 'recipient', keyword: string, canViewHistory: boolean) {
-  const dateScope = canViewHistory ? Prisma.empty : Prisma.sql`AND sheet.date = ${businessDateInBeijing()}`
+export function customerSuggestionsQuery(ownerId: string, role: 'payer' | 'recipient', keyword: string) {
   const phone = /^[\d\s()+-]+$/.test(keyword) ? keyword.replace(/\D/g, '') : ''
   const phoneMatch = phone ? Prisma.sql`OR entry."phoneKey" LIKE ${`%${phone}%`}` : Prisma.empty
   const phoneRecheck = phone ? Prisma.sql`OR strpos(entry."phoneKey", ${phone}) > 0` : Prisma.empty
@@ -35,7 +33,7 @@ export function customerSuggestionsQuery(ownerId: string, role: 'payer' | 'recip
              max(entry."updatedAt"), max(sheet.date), entry.role = ${role}, entry."phoneKey"
       FROM "LabSheet" sheet
       JOIN "LabSampleCustomerSearch" entry ON entry."sheetId" = sheet.id
-      WHERE sheet."frontendUserId" = ${ownerId} ${dateScope}
+      WHERE sheet."frontendUserId" = ${ownerId}
         AND (entry."searchKey" LIKE '%' || encode(convert_to(lower(${keyword}::text), 'UTF8'), 'hex') || '%' ${phoneMatch})
       GROUP BY entry.role, entry.name, entry.phone, entry.wechat, entry."wechatNickname", entry.note, entry."phoneKey"
       HAVING (strpos(min(entry."searchText"), lower(${keyword}::text)) > 0 ${phoneRecheck})

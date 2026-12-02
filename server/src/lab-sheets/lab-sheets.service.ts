@@ -422,15 +422,14 @@ export class LabSheetsService {
   async searchCustomerSuggestions(
     frontendUserId: string,
     role: 'payer' | 'recipient',
-    keyword: string,
-    canViewHistory: boolean
+    keyword: string
   ) {
     const query = keyword.trim()
     const phoneQuery = /^[\d\s()+-]+$/.test(query)
     if (query.length > 120 || (phoneQuery ? query.replace(/\D/g, '').length < 4 : query.length < 2)) {
       return { items: [], hasMore: false }
     }
-    const rows = await this.prisma.$queryRaw<CustomerSuggestion[]>(customerSuggestionsQuery(frontendUserId, role, query, canViewHistory))
+    const rows = await this.prisma.$queryRaw<CustomerSuggestion[]>(customerSuggestionsQuery(frontendUserId, role, query))
     return { items: rows.slice(0, 8), hasMore: rows.length > 8 }
   }
 

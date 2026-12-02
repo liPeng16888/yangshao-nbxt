@@ -66,11 +66,10 @@ describe('lab sheet segmented parameter API', () => {
     }))
   })
 
-  it('passes the role, keyword and historical access grant for customer suggestions', async () => {
+  it('requests customer suggestions without sending a historical access grant', async () => {
     await searchLabCustomerHistory('payer', '8319')
     expect(requestMock.get).toHaveBeenCalledWith('/lab-sheets/customer-history', {
-      params: { role: 'payer', keyword: '8319', format: 'options' },
-      headers: { 'X-YS-Historical-Access-Grant': 'history-grant' }
+      params: { role: 'payer', keyword: '8319', format: 'options' }
     })
   })
 

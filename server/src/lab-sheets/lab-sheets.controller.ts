@@ -171,10 +171,11 @@ export class LabSheetsController {
     if ((role !== 'payer' && role !== 'recipient') || typeof keyword !== 'string' || !keyword.trim()) {
       return format === 'options' ? { items: [], hasMore: false } : []
     }
+    if (format === 'options') {
+      return this.sheets.searchCustomerSuggestions(user.dataOwnerId, role, keyword)
+    }
     const protectedHistory = await this.auth.isFeatureProtected(user, 'HISTORICAL_DATES')
     const canViewHistory = !protectedHistory || await this.auth.hasAccessGrant(user, grant, 'HISTORICAL_DATES')
-    return format === 'options'
-      ? this.sheets.searchCustomerSuggestions(user.dataOwnerId, role, keyword, canViewHistory)
-      : this.sheets.searchCustomerHistory(user.dataOwnerId, role, keyword, canViewHistory)
+    return this.sheets.searchCustomerHistory(user.dataOwnerId, role, keyword, canViewHistory)
   }
 }
